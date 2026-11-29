@@ -26,7 +26,14 @@ data class TalkReply(val seq: Int, val at: Long = 0, val text: String = "", val 
 
 /** What is running in a chat: the main agent, its agents, and background commands. */
 @Serializable
-data class ChatActivity(val running: Boolean = false, val agents: Int = 0, val background: Int = 0, val byTask: Map<String, Int> = emptyMap()) {
+data class ChatActivity(
+    val running: Boolean = false,
+    val agents: Int = 0,
+    val background: Int = 0,
+    val byTask: Map<String, Int> = emptyMap(),
+    /** What is really running on each task; null from a server that only counts agents. */
+    val work: Map<String, TaskWork>? = null,
+) {
     val working: Boolean get() = running || agents > 0
 }
 
@@ -173,9 +180,18 @@ class TalkStore(
         if (next == flow.value) return
         val words = next.replies != flow.value.replies || next.asked != flow.value.asked
         flow.value = next
-        // What is running changes often and means nothing later: not worth a write.
-        if (words) files.write(fileName(sessionId), json.encodeToString(TalkState.serializer(), next.copy(activity = null)))
+        // What is running changes often: kept when you leave (see [keep]), not each time.
+        if (words) write(sessionId, next)
     }
+
+    /**
+     * The board left the screen: keep what was running, so that it opens with
+     * its rows where they were and only what has changed since moves.
+     */
+    fun keep(sessionId: String) = write(sessionId, flowFor(sessionId).value)
+
+    private fun write(sessionId: String, state: TalkState) =
+        files.write(fileName(sessionId), json.encodeToString(TalkState.serializer(), state))
 
     private fun flowFor(sessionId: String): MutableStateFlow<TalkState> = states.getOrPut(sessionId) {
         MutableStateFlow(runCatching { files.read(fileName(sessionId))?.let { json.decodeFromString(TalkState.serializer(), it) } }.getOrNull() ?: TalkState())

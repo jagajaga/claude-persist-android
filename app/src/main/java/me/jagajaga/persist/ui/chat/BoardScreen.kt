@@ -29,7 +29,11 @@ import androidx.compose.material.icons.filled.KeyboardArrowRight
 import androidx.compose.material.icons.filled.PlayArrow
 import androidx.compose.material.icons.filled.Remove
 import androidx.compose.material.icons.filled.Stop
+import androidx.compose.material.icons.outlined.Dns
+import androidx.compose.material.icons.outlined.Person
+import androidx.compose.material.icons.outlined.PlayCircle
 import androidx.compose.material.icons.outlined.SmartToy
+import androidx.compose.material.icons.outlined.Terminal
 import androidx.compose.material3.Icon
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
@@ -80,6 +84,7 @@ import me.jagajaga.persist.data.OutgoingMessage
 import me.jagajaga.persist.data.PlacedTask
 import me.jagajaga.persist.data.Store
 import me.jagajaga.persist.data.TalkWords
+import me.jagajaga.persist.data.TaskView
 import me.jagajaga.persist.net.ConnectionState
 import me.jagajaga.persist.ui.Palette
 import me.jagajaga.persist.ui.StatusDot
@@ -172,6 +177,7 @@ fun BoardScreen(
         since = store.boards.board(sessionId).value?.let { store.boards.lookedAt(sessionId, it) }
         onStopOrDispose {
             store.boards.left(look)
+            store.talk.keep(sessionId)
             store.markViewed(sessionId)
         }
     }
@@ -236,7 +242,8 @@ private fun BoardList(
         }
     }
     val placement = remember(sessionId) { BoardPlacement() }
-    val placed = remember(board, open, now) { placement.place(board, open, maxOf(now, System.currentTimeMillis())) }
+    val work = activity?.work
+    val placed = remember(board, open, now, work) { placement.place(board, open, maxOf(now, System.currentTimeMillis()), work) }
     // A finished row moves on when its few seconds are up.
     LaunchedEffect(placed) {
         placement.nextMove?.let { at ->
@@ -297,18 +304,31 @@ private fun BoardList(
         CardRow(first, last, mod, background = if (item is Line.Task && item.placed.task.id == open) OPEN_BG else Palette.surface) {
             when (item) {
                 is Line.Heading -> FoldRow(item.look.title, item.count, item.look.color, item.look.group.name in unfolded) { toggle(item.look.group) }
-                is Line.OtherAgents -> FoldRow("Other agents", null, null, otherOpen) { otherOpen = !otherOpen }
+                is Line.OtherAgents -> FoldRow("Other work", null, null, otherOpen) { otherOpen = !otherOpen }
                 is Line.OtherAgentsOpen -> Column(Modifier.padding(start = 13.dp, end = 13.dp, bottom = 6.dp)) {
                     val ids = board.tasks.map { it.id }.toSet()
-                    AgentList(agents?.filter { it.task !in ids }, agentsFailed, "None right now", stop, onOpenAgent, lineAbove = false)
+                    val others = agents?.filter { it.task !in ids }
+                    // At work, but it has not said on which task: never left out, and never guessed.
+                    val lostMain = live == Live.On && activity?.running == true && work != null && work.values.none { it.main }
+                    if (lostMain) {
+                        Column(Modifier.fillMaxWidth().padding(vertical = 5.dp)) {
+                            Text("Main agent", style = Type.body)
+                            Text("Working, but hasn’t said on which task", style = Type.small)
+                        }
+                    }
+                    if (!lostMain || others?.isEmpty() != true) {
+                        AgentList(others, agentsFailed, "Nothing else right now", stop, onOpenAgent, lineAbove = lostMain)
+                    }
                 }
                 is Line.Task -> {
                     val task = item.placed.task
                     val isOpen = task.id == open
-                    TaskRow(item.placed, isOpen, agents = activity?.byTask?.get(task.id) ?: 0) { open = if (isOpen) null else task.id }
+                    val view = TaskView(task, work)
+                    TaskRow(item.placed, view, isOpen, counted = if (work == null) activity?.byTask?.get(task.id) ?: 0 else view.work.agents) { open = if (isOpen) null else task.id }
                     if (isOpen) {
                         TaskDetail(
                             item.placed,
+                            view,
                             agents?.filter { it.task == task.id },
                             agentsFailed,
                             onStop = stop,
@@ -612,7 +632,7 @@ private fun FoldRow(title: String, count: Int?, color: Color?, open: Boolean, on
 }
 
 @Composable
-private fun TaskRow(placed: PlacedTask, open: Boolean, agents: Int, onTap: () -> Unit) {
+private fun TaskRow(placed: PlacedTask, view: TaskView, open: Boolean, counted: Int, onTap: () -> Unit) {
     val task = placed.task
     // Finished but still in its place, so that you see it finish.
     val justDone = task.done && placed.group < BoardGroup.DoneToday && !placed.removed
@@ -625,10 +645,11 @@ private fun TaskRow(placed: PlacedTask, open: Boolean, agents: Int, onTap: () ->
             .padding(horizontal = 13.dp, vertical = 8.dp),
         verticalAlignment = Alignment.CenterVertically,
     ) {
-        when (task.status) {
-            "working" -> Dot(Palette.accent)
-            "stuck" -> Dot(Palette.error)
-            "done" -> Dot(Palette.ok)
+        // Blue is something running, never only a status that says so.
+        when {
+            task.done -> Dot(Palette.ok)
+            view.busy || (placed.group == BoardGroup.Working && !view.idle) -> Dot(Palette.accent)
+            task.status == "stuck" -> Dot(Palette.error)
             else -> Dot(WAITING, hollow = true)
         }
         Spacer(Modifier.width(11.dp))
@@ -641,17 +662,23 @@ private fun TaskRow(placed: PlacedTask, open: Boolean, agents: Int, onTap: () ->
                     overflow = TextOverflow.Ellipsis,
                     modifier = Modifier.weight(1f, fill = false),
                 )
-                if (agents > 0) AgentCount(agents, Modifier.padding(start = 7.dp))
+                WorkPills(task, view, counted)
             }
-            val line = if (placed.removed) "No longer on the board" else task.line
+            // Said once it has left Working now: between two turns it would only flicker.
+            val idle = view.idle && placed.group != BoardGroup.Working
+            val line = when {
+                placed.removed -> "No longer on the board"
+                idle -> "Nothing running" + (task.line?.let { " · $it" } ?: "")
+                else -> task.line
+            }
             line?.let { Text(it, style = Type.small, maxLines = if (open) 4 else 1, overflow = TextOverflow.Ellipsis) }
         }
         Spacer(Modifier.width(10.dp))
         Column(Modifier.width(92.dp), horizontalAlignment = Alignment.End) {
-            StageBar(task)
+            StageBar(task, view)
             Spacer(Modifier.height(3.dp))
             Text(
-                if (task.done) "Done" else task.stages.getOrElse(task.stage) { "" },
+                view.stageLabel,
                 style = Type.small.copy(color = if (justDone) Palette.ok else Palette.muted),
                 maxLines = 1,
                 overflow = TextOverflow.Ellipsis,
@@ -662,23 +689,54 @@ private fun TaskRow(placed: PlacedTask, open: Boolean, agents: Int, onTap: () ->
 
 /** How many agents are at work on a task: the same blue as working, and nothing at all when none are. */
 @Composable
-internal fun AgentCount(count: Int, modifier: Modifier = Modifier) {
+internal fun AgentCount(count: Int, modifier: Modifier = Modifier) =
+    WorkPill(Icons.Outlined.SmartToy, "$count", if (count == 1) "1 agent working" else "$count agents working", modifier)
+
+/** One kind of thing at work on a task; every kind looks the same but for its icon. */
+@Composable
+private fun WorkPill(icon: ImageVector, text: String?, spoken: String, modifier: Modifier = Modifier) {
     Row(
         modifier
             .background(Palette.accentSoft, RoundedCornerShape(50))
-            .semantics(mergeDescendants = true) { contentDescription = if (count == 1) "1 agent working" else "$count agents working" }
-            .padding(start = 5.dp, end = 7.dp, top = 1.dp, bottom = 1.dp),
+            .semantics(mergeDescendants = true) { contentDescription = spoken }
+            .padding(start = 5.dp, end = if (text == null) 5.dp else 7.dp, top = 1.dp, bottom = 1.dp),
         verticalAlignment = Alignment.CenterVertically,
     ) {
-        Icon(Icons.Outlined.SmartToy, contentDescription = null, tint = Palette.accent, modifier = Modifier.size(13.dp))
-        Spacer(Modifier.width(3.dp))
-        Text("$count", style = Type.small.copy(color = Palette.accent, fontWeight = FontWeight.SemiBold))
+        // As tall as a pill with a number, so that a row of them lines up.
+        Icon(icon, contentDescription = null, tint = Palette.accent, modifier = Modifier.size(13.dp))
+        Text(text?.let { " $it" } ?: "\u200B", style = Type.small.copy(color = Palette.accent, fontWeight = FontWeight.SemiBold))
     }
 }
 
-/** One segment for each of this task's own stages. The one it is at is paler, never part filled: nobody measures that. */
+/** How much is running on one stage, with the icon of what that is. */
 @Composable
-private fun StageBar(task: BoardTask) {
+private fun StageCount(count: Int, what: TaskView.Counted, modifier: Modifier) = when (what) {
+    TaskView.Counted.Agents -> AgentCount(count, modifier)
+    TaskView.Counted.Commands -> CommandCount(count, modifier)
+    TaskView.Counted.Both -> WorkPill(Icons.Outlined.PlayCircle, "$count", "$count running", modifier)
+}
+
+@Composable
+private fun CommandCount(count: Int, modifier: Modifier) =
+    WorkPill(Icons.Outlined.Terminal, "$count", if (count == 1) "1 command running" else "$count commands running", modifier)
+
+/** Everything at work on a task: agents, the main agent, its commands, and a job Claude cannot see. */
+@Composable
+private fun WorkPills(task: BoardTask, view: TaskView, agents: Int) {
+    val gap = Modifier.padding(start = 5.dp)
+    if (agents > 0) AgentCount(agents, gap)
+    if (view.work.main) WorkPill(Icons.Outlined.Person, null, "Main agent working", gap)
+    if (view.work.commands > 0) CommandCount(view.work.commands, gap)
+    if (!task.done && task.outside != null) WorkPill(Icons.Outlined.Dns, null, "A job outside Claude", gap)
+}
+
+/**
+ * One segment for each of this task's own stages. Every one being worked on is
+ * paler, never part filled: nobody measures that. With nothing running, the
+ * one it has come to is grey.
+ */
+@Composable
+private fun StageBar(task: BoardTask, view: TaskView) {
     Row(
         Modifier.fillMaxWidth().semantics { contentDescription = if (task.done) "Done" else "Stage ${task.stage + 1} of ${task.stages.size}" },
         horizontalArrangement = Arrangement.spacedBy(2.dp),
@@ -686,8 +744,9 @@ private fun StageBar(task: BoardTask) {
         for (i in task.stages.indices) {
             val color = when {
                 task.done -> Palette.ok
+                task.stages[i] in view.active -> STAGE_NOW
                 i < task.stage -> Palette.accent
-                i == task.stage -> STAGE_NOW
+                i == task.stage -> WAITING
                 else -> STAGE_TODO
             }
             Box(Modifier.weight(1f).height(5.dp).background(color, RoundedCornerShape(2.dp)))
@@ -698,6 +757,7 @@ private fun StageBar(task: BoardTask) {
 @Composable
 private fun TaskDetail(
     placed: PlacedTask,
+    view: TaskView,
     agents: List<BoardAgent>?,
     agentsFailed: Boolean,
     onStop: (String) -> Unit,
@@ -717,9 +777,11 @@ private fun TaskDetail(
     }
     Column(Modifier.fillMaxWidth().padding(start = 33.dp, end = 13.dp, top = top, bottom = 13.dp)) {
         task.about?.let { Text(it, style = Type.body, modifier = Modifier.padding(bottom = 9.dp)) }
-        task.stages.forEachIndexed { i, stage -> StageLine(task, i, stage, names) }
-        Text("Agents on this task", style = Type.body.copy(fontWeight = FontWeight.SemiBold), modifier = Modifier.padding(top = 12.dp, bottom = 5.dp))
-        AgentList(agents, agentsFailed, "None right now", onStop, onOpenAgent)
+        task.stages.forEachIndexed { i, stage -> StageLine(task, view, i, stage, names) }
+        Text("Working on this now", style = Type.body.copy(fontWeight = FontWeight.SemiBold), modifier = Modifier.padding(top = 12.dp, bottom = 5.dp))
+        task.outside?.takeIf { !task.done }?.let { OutsideJob(it, task.outsideAt) }
+        // With a job outside Claude listed above, "nothing" below it would be wrong.
+        if (task.outside == null || agents?.isEmpty() != true) AgentList(agents, agentsFailed, "Nothing right now", onStop, onOpenAgent)
         Row(Modifier.padding(top = 10.dp), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
             BoardButton("Ask about this", Modifier.weight(1f), onAsk)
             BoardButton("Show in chat", Modifier.weight(1f), onShowInChat)
@@ -728,13 +790,13 @@ private fun TaskDetail(
 }
 
 @Composable
-private fun StageLine(task: BoardTask, index: Int, stage: String, nameWidth: androidx.compose.ui.unit.Dp) {
-    val passed = task.done || index < task.stage
-    val current = !task.done && index == task.stage
+private fun StageLine(task: BoardTask, view: TaskView, index: Int, stage: String, nameWidth: androidx.compose.ui.unit.Dp) {
+    // Being worked on comes first: work can go back to a stage the task has passed.
+    val active = stage in view.active
+    val passed = !active && (task.done || index < task.stage)
     val color = when {
-        !current -> null
-        task.status == "stuck" -> Palette.error
-        task.status == "working" -> Palette.accent
+        active -> Palette.accent
+        !passed && index == task.stage && task.status == "stuck" -> Palette.error
         else -> null
     }
     val weight = if (color != null) FontWeight.SemiBold else FontWeight.Normal
@@ -758,6 +820,18 @@ private fun StageLine(task: BoardTask, index: Int, stage: String, nameWidth: and
             style = Type.body.copy(color = color ?: Palette.muted, fontWeight = weight),
             modifier = Modifier.weight(1f).padding(start = 16.dp, top = 2.dp, bottom = 2.dp),
         )
+        val here = view.work.stages[stage] ?: 0
+        if (here > 0 && !task.done) StageCount(here, view.counted, Modifier.padding(start = 8.dp))
+    }
+}
+
+/** A job Claude cannot see. Only the main agent can vouch for it, so when it last did is always shown. */
+@Composable
+private fun OutsideJob(what: String, checkedAt: Long?) {
+    Spacer(Modifier.fillMaxWidth().height(1.dp).background(HAIRLINE))
+    Column(Modifier.fillMaxWidth().padding(vertical = 5.dp)) {
+        Text(what, style = Type.body)
+        Text("Outside Claude" + (checkedAt?.let { " · last checked ${moment(it)}" } ?: ""), style = Type.small)
     }
 }
 
@@ -772,15 +846,18 @@ private fun AgentList(agents: List<BoardAgent>?, failed: Boolean, none: String, 
             // In "Other agents" the row above has drawn the first line already.
             if (i > 0 || lineAbove) Spacer(Modifier.fillMaxWidth().height(1.dp).background(HAIRLINE))
             Row(Modifier.heightIn(min = 46.dp), verticalAlignment = Alignment.CenterVertically) {
-                Column(Modifier.weight(1f).clickable { onOpen(a) }.padding(vertical = 5.dp)) {
+                // Only an agent has work of its own to open: the main agent's is the chat.
+                val opens = a.kind == null
+                Column(Modifier.weight(1f).clickable(enabled = opens) { onOpen(a) }.padding(vertical = 5.dp)) {
                     Text(a.description, style = Type.body, maxLines = 2, overflow = TextOverflow.Ellipsis)
                     Text(
-                        listOf(BoardWords.doing(a.lastTool), BoardWords.steps(a.steps), BoardWords.lasted(System.currentTimeMillis() - a.startedAt)).joinToString(" · "),
+                        BoardWords.doing(a, System.currentTimeMillis()),
                         style = Type.small,
                     )
                 }
-                Icon(Icons.Filled.KeyboardArrowRight, contentDescription = "Open ${a.description}", tint = Palette.muted, modifier = Modifier.clickable { onOpen(a) }.padding(start = 6.dp).size(20.dp))
-                Text("Stop", style = Type.body.copy(color = Palette.error), modifier = Modifier.clickable { onStop(a.id) }.padding(start = 12.dp, top = 12.dp, bottom = 12.dp))
+                if (opens) Icon(Icons.Filled.KeyboardArrowRight, contentDescription = "Open ${a.description}", tint = Palette.muted, modifier = Modifier.clickable { onOpen(a) }.padding(start = 6.dp).size(20.dp))
+                // The main agent has the Stop at the top of the chat.
+                if (a.kind != "main") Text("Stop", style = Type.body.copy(color = Palette.error), modifier = Modifier.clickable { onStop(a.id) }.padding(start = 12.dp, top = 12.dp, bottom = 12.dp))
             }
         }
     }

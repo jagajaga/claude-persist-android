@@ -114,7 +114,7 @@ class TalkTest {
         answer = { element(TalkState(listOf(reply(3), reply(8)), activity = ChatActivity(agents = 4))) }
         store().load("a")
         val again = store()
-        assertNull("what was running then is not known now", again.state("a").value.activity)
+        assertEquals("opens as it was, until the server answers", 4, again.state("a").value.activity?.agents)
         answer = { element(TalkState(listOf(reply(11)))) }
         again.load("a")
         assertEquals(listOf(-1, 8), since)
@@ -133,6 +133,14 @@ class TalkTest {
         assertEquals(listOf(3, 9), s.state("a").value.replies.map { it.seq })
         assertEquals(emptyList<TalkMessage>(), s.state("a").value.asked)
         assertEquals(false, s.state("a").value.activity?.running)
+    }
+
+    @Test
+    fun `what was running when you left is there when it opens again`() = runTest {
+        val s = store()
+        s.onPush(push("""{"sessionId":"a","asked":[],"activity":{"agents":1,"work":{"t":{"agents":1,"stages":{"Maps":1}}}}}"""))
+        s.keep("a")
+        assertEquals(mapOf("t" to TaskWork(agents = 1, stages = mapOf("Maps" to 1))), store().state("a").value.activity?.work)
     }
 
     @Test

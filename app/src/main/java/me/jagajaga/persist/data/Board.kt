@@ -30,6 +30,9 @@ data class BoardTask(
     val stageNotes: Map<String, String> = emptyMap(),
     val updatedAt: Long = 0,
     val doneAt: Long? = null,
+    /** A job Claude cannot see, and when the main agent last said it was running. */
+    val outside: String? = null,
+    val outsideAt: Long? = null,
     /** How many events the chat had when this last changed: where "Show in chat" goes. */
     val chatSeq: Int = 0,
 ) {
@@ -63,6 +66,10 @@ data class BoardAgent(
     val id: String,
     val description: String = "",
     val task: String? = null,
+    /** Which of the task's stages, when that is known. */
+    val stage: String? = null,
+    /** "main" for the main agent itself, "command" for one of its background commands, else an agent. */
+    val kind: String? = null,
     val startedAt: Long = 0,
     val steps: Int = 0,
     val lastTool: String? = null,
@@ -126,6 +133,59 @@ object BoardChanges {
 
 enum class BoardGroup { Working, Stuck, Waiting, DoneToday, Earlier }
 
+/** What is running on one task, from Claude's own reports (TaskWork in protocol.ts). */
+@Serializable
+data class TaskWork(
+    val agents: Int = 0,
+    val commands: Int = 0,
+    /** The main agent itself is on it, in a turn. */
+    val main: Boolean = false,
+    /** How many of them are on each stage, where that is known. */
+    val stages: Map<String, Int> = emptyMap(),
+)
+
+/**
+ * What a task shows, going by what is really running and not by what its
+ * status says. Only a server that cannot say what runs leaves the status's word.
+ */
+class TaskView(private val task: BoardTask, work: Map<String, TaskWork>?) {
+    private val known = work != null
+    val work: TaskWork = work?.get(task.id) ?: TaskWork()
+
+    /** Something is running on it now; a job Claude cannot see counts, with its time shown. */
+    val busy: Boolean = !task.done && if (known) work?.get(task.id) != null || task.outside != null else task.status == "working"
+
+    /** It is marked as working, and nothing is running on it. */
+    val idle: Boolean = known && task.status == "working" && !busy
+
+    /**
+     * The stages being worked on, which can be several, and need not include
+     * the one the task has come to. Without a word on which, it is that one.
+     */
+    val active: Set<String> = when {
+        !busy -> emptySet()
+        this.work.stages.isEmpty() || this.work.main -> this.work.stages.keys + listOfNotNull(task.stages.getOrNull(task.stage))
+        else -> this.work.stages.keys
+    }
+
+    /** What a stage's count counts. The server counts everything on a stage together. */
+    val counted: Counted = when {
+        this.work.commands == 0 -> Counted.Agents
+        this.work.agents == 0 -> Counted.Commands
+        else -> Counted.Both
+    }
+
+    enum class Counted { Agents, Commands, Both }
+
+    /** The stage, or how many, under the bar. */
+    val stageLabel: String = when {
+        task.done -> "Done"
+        active.size == 1 -> active.first()
+        active.size > 1 -> "${active.size} stages"
+        else -> task.stages.getOrElse(task.stage) { "" }
+    }
+}
+
 /** One task and where it is shown. [removed]: gone from the board, kept only because it is open. */
 data class PlacedTask(val task: BoardTask, val group: BoardGroup, val removed: Boolean = false)
 
@@ -139,21 +199,31 @@ data class PlacedTask(val task: BoardTask, val group: BoardGroup, val removed: B
 class BoardPlacement(private val zone: ZoneId = ZoneId.systemDefault()) {
     private var shown = LinkedHashMap<String, PlacedTask>()
     private val heldUntil = HashMap<String, Long>()
+    /** When each task was last seen with something running on it. */
+    private val busyAt = HashMap<String, Long>()
 
     /** When a held row is next due to move; null when none is. */
-    val nextMove: Long? get() = heldUntil.values.minOrNull()
+    var nextMove: Long? = null
+        private set
 
-    fun place(board: Board, open: String?, now: Long): List<PlacedTask> {
+    /** [work]: what is really running, or null when the server cannot say. */
+    fun place(board: Board, open: String?, now: Long, work: Map<String, TaskWork>? = null): List<PlacedTask> {
         heldUntil.values.removeAll { it <= now }
+        for (task in board.tasks) if (TaskView(task, work).busy) busyAt[task.id] = now
+        busyAt.keys.retainAll(board.tasks.map { it.id }.toSet())
         val next = LinkedHashMap<String, PlacedTask>()
         for (task in board.tasks) {
             val before = shown[task.id]
             if (task.done && before != null && !before.task.done && !before.removed) heldUntil[task.id] = now + HOLD_MS
             if (!task.done) heldUntil.remove(task.id)
             val stays = before != null && (task.id == open || task.id in heldUntil)
-            next[task.id] = PlacedTask(task, if (stays) before!!.group else groupOf(task, now))
+            next[task.id] = PlacedTask(task, if (stays) before!!.group else groupOf(task, now, work))
         }
         heldUntil.keys.retainAll(next.keys)
+        nextMove = (
+            heldUntil.values +
+                board.tasks.filter { !it.done && it.id != open && !TaskView(it, work).busy }.mapNotNull { busyAt[it.id]?.plus(PAUSE_MS) }.filter { it > now }
+            ).minOrNull()
         var result = next.values.toList()
         val gone = open?.takeIf { it !in next }?.let { shown[it] }
         if (gone != null) {
@@ -170,10 +240,12 @@ class BoardPlacement(private val zone: ZoneId = ZoneId.systemDefault()) {
         return result
     }
 
-    private fun groupOf(task: BoardTask, now: Long): BoardGroup = when (task.status) {
-        "working" -> BoardGroup.Working
-        "stuck" -> BoardGroup.Stuck
-        "done" -> if (day(task.doneAt ?: task.updatedAt) == day(now)) BoardGroup.DoneToday else BoardGroup.Earlier
+    private fun groupOf(task: BoardTask, now: Long, work: Map<String, TaskWork>?): BoardGroup = when {
+        task.done -> if (day(task.doneAt ?: task.updatedAt) == day(now)) BoardGroup.DoneToday else BoardGroup.Earlier
+        // Between one agent and the next, or two turns of the main agent, nothing
+        // runs for a moment: a row must not go and come back for that.
+        TaskView(task, work).busy || (busyAt[task.id] ?: Long.MIN_VALUE) > now - PAUSE_MS -> BoardGroup.Working
+        task.status == "stuck" -> BoardGroup.Stuck
         else -> BoardGroup.Waiting
     }
 
@@ -181,6 +253,8 @@ class BoardPlacement(private val zone: ZoneId = ZoneId.systemDefault()) {
 
     companion object {
         const val HOLD_MS = 5_000L
+        /** How long with nothing running before a task leaves Working now. */
+        const val PAUSE_MS = 20_000L
     }
 }
 
@@ -227,6 +301,18 @@ object BoardWords {
             else -> "${minutes / 60} h ${minutes % 60} min"
         }
     }
+
+    /** What one piece of work is doing now. */
+    fun doing(work: BoardAgent, now: Long): String = listOfNotNull(
+        work.stage,
+        when (work.kind) {
+            "command" -> "Background command"
+            "main" -> if (work.lastTool == null) "Thinking" else doing(work.lastTool)
+            else -> doing(work.lastTool)
+        },
+        if (work.kind == null) steps(work.steps) else null,
+        lasted(now - work.startedAt),
+    ).joinToString(" · ")
 
     fun answer(decision: BoardDecision, option: String): String = "${decision.title}\n$option"
 

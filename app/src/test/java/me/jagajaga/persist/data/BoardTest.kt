@@ -157,4 +157,76 @@ class BoardTest {
         assertEquals("a", b.tasks.single().id)
         assertEquals("waiting", b.tasks.single().status)
     }
+
+    // ------------------------------------------------------------ what is really running
+
+    private val services = BoardTask("s", "s", "working", listOf("Base", "Calendar", "Contacts", "Maps"), stage = 1)
+    private fun view(task: BoardTask, work: TaskWork?) = TaskView(task, if (work == null) emptyMap() else mapOf(task.id to work))
+
+    @Test
+    fun `every stage with someone on it is active, whichever the task has come to`() {
+        assertEquals(setOf("Maps"), view(services, TaskWork(agents = 2, stages = mapOf("Maps" to 1))).active)
+        assertEquals("Maps", view(services, TaskWork(agents = 2, stages = mapOf("Maps" to 1))).stageLabel)
+        val two = view(services, TaskWork(agents = 5, stages = mapOf("Maps" to 1, "Base" to 1)))
+        assertEquals(setOf("Maps", "Base"), two.active)
+        assertEquals("2 stages", two.stageLabel)
+        assertEquals("no word on which: the one it has come to", setOf("Calendar"), view(services, TaskWork(agents = 1)).active)
+        assertEquals("the main agent is on that one too", setOf("Maps", "Calendar"), view(services, TaskWork(agents = 1, main = true, stages = mapOf("Maps" to 1))).active)
+    }
+
+    @Test
+    fun `nothing running means no active stage and no blue, whatever the status says`() {
+        val v = view(services, null)
+        assertFalse(v.busy)
+        assertTrue(v.idle)
+        assertEquals(emptySet<String>(), v.active)
+        assertEquals("Calendar", v.stageLabel)
+        assertTrue("waiting, but someone is on it", view(services.copy(status = "waiting"), TaskWork(agents = 1)).busy)
+        assertTrue("a job Claude cannot see", view(services.copy(outside = "Proofs elsewhere"), null).busy)
+        assertFalse(view(services.copy(status = "done"), TaskWork(agents = 1)).busy)
+        val old = TaskView(services, null)
+        assertTrue("a server that cannot say leaves the status's word", old.busy && !old.idle)
+        assertEquals(setOf("Calendar"), old.active)
+    }
+
+    @Test
+    fun `tasks are grouped by what is running, not by their status`() {
+        val b = board(task("busy", "waiting"), task("blocked", "stuck"), task("said", "working"), task("stuck", "stuck"), task("main", "working"))
+        val work = mapOf("busy" to TaskWork(agents = 1), "blocked" to TaskWork(agents = 2), "main" to TaskWork(main = true))
+        assertEquals(
+            listOf("busy:Working", "blocked:Working", "said:Waiting", "stuck:Stuck", "main:Working"),
+            where(BoardPlacement(ZoneOffset.UTC).place(b, null, noon, work)),
+        )
+    }
+
+    @Test
+    fun `a moment with nothing running does not move a row, twenty seconds do`() {
+        val p = BoardPlacement(ZoneOffset.UTC)
+        val b = board(task("a", "working"))
+        p.place(b, null, noon, mapOf("a" to TaskWork(main = true)))
+        assertNull(p.nextMove)
+        assertEquals(listOf("a:Working"), where(p.place(b, null, noon + 19_999, emptyMap())))
+        assertEquals("the screen is told when to look again", noon + 20_000, p.nextMove)
+        assertEquals(listOf("a:Waiting"), where(p.place(b, null, noon + 20_000, emptyMap())))
+        assertNull(p.nextMove)
+        assertEquals(listOf("a:Working"), where(p.place(b, null, noon + 30_000, mapOf("a" to TaskWork(commands = 1)))))
+    }
+
+    @Test
+    fun `each kind of work says what it is doing`() {
+        fun say(kind: String?, tool: String? = null, stage: String? = null) =
+            BoardWords.doing(BoardAgent("x", stage = stage, kind = kind, startedAt = 0, steps = 3, lastTool = tool), 6 * 60_000L)
+        assertEquals("Maps · Running a command · 3 steps · 6 min", say(null, "Bash", "Maps"))
+        assertEquals("Thinking · 6 min", say("main"))
+        assertEquals("Editing a file · 6 min", say("main", "Edit"))
+        assertEquals("Background command · 6 min", say("command"))
+    }
+
+    @Test
+    fun `a stage's count is of agents, commands, or both`() {
+        fun of(agents: Int, commands: Int) = view(services, TaskWork(agents = agents, commands = commands)).counted
+        assertEquals(TaskView.Counted.Agents, of(2, 0))
+        assertEquals(TaskView.Counted.Commands, of(0, 1))
+        assertEquals(TaskView.Counted.Both, of(1, 1))
+    }
 }
