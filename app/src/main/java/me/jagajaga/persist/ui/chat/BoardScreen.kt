@@ -29,6 +29,7 @@ import androidx.compose.material.icons.filled.KeyboardArrowRight
 import androidx.compose.material.icons.filled.PlayArrow
 import androidx.compose.material.icons.filled.Remove
 import androidx.compose.material.icons.filled.Stop
+import androidx.compose.material.icons.outlined.SmartToy
 import androidx.compose.material3.Icon
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
@@ -142,6 +143,7 @@ fun BoardScreen(
     sessionId: String,
     onAsk: (String) -> Unit,
     onShowInChat: (seq: Int, at: Long) -> Unit,
+    onOpenAgent: (BoardAgent) -> Unit = {},
     modifier: Modifier = Modifier,
 ) {
     val board by store.boards.board(sessionId).collectAsState()
@@ -186,12 +188,13 @@ fun BoardScreen(
         EmptyBoard(
             asked = outgoing.any { it.sessionId == sessionId && it.text == BoardWords.FILL_IN },
             unsupported = unsupported,
+            live = live,
             onFill = { store.send(sessionId, BoardWords.FILL_IN) },
             modifier = modifier,
         )
         return
     }
-    BoardList(store, sessionId, shown, since, live, talk.activity, working, outgoing.filter { it.sessionId == sessionId }, onAsk, onShowInChat, modifier)
+    BoardList(store, sessionId, shown, since, live, talk.activity, working, outgoing.filter { it.sessionId == sessionId }, onAsk, onShowInChat, onOpenAgent, modifier)
 }
 
 @Composable
@@ -206,6 +209,7 @@ private fun BoardList(
     outgoing: List<OutgoingMessage>,
     onAsk: (String) -> Unit,
     onShowInChat: (Int, Long) -> Unit,
+    onOpenAgent: (BoardAgent) -> Unit,
     modifier: Modifier,
 ) {
     val lifecycle = LocalLifecycleOwner.current.lifecycle
@@ -296,18 +300,19 @@ private fun BoardList(
                 is Line.OtherAgents -> FoldRow("Other agents", null, null, otherOpen) { otherOpen = !otherOpen }
                 is Line.OtherAgentsOpen -> Column(Modifier.padding(start = 13.dp, end = 13.dp, bottom = 6.dp)) {
                     val ids = board.tasks.map { it.id }.toSet()
-                    AgentList(agents?.filter { it.task !in ids }, agentsFailed, "None right now", stop, lineAbove = false)
+                    AgentList(agents?.filter { it.task !in ids }, agentsFailed, "None right now", stop, onOpenAgent, lineAbove = false)
                 }
                 is Line.Task -> {
                     val task = item.placed.task
                     val isOpen = task.id == open
-                    TaskRow(item.placed, isOpen) { open = if (isOpen) null else task.id }
+                    TaskRow(item.placed, isOpen, agents = activity?.byTask?.get(task.id) ?: 0) { open = if (isOpen) null else task.id }
                     if (isOpen) {
                         TaskDetail(
                             item.placed,
                             agents?.filter { it.task == task.id },
                             agentsFailed,
                             onStop = stop,
+                            onOpenAgent = onOpenAgent,
                             onAsk = { onAsk("About “${task.title}”: ") },
                             onShowInChat = { onShowInChat(task.chatSeq, task.updatedAt) },
                         )
@@ -607,7 +612,7 @@ private fun FoldRow(title: String, count: Int?, color: Color?, open: Boolean, on
 }
 
 @Composable
-private fun TaskRow(placed: PlacedTask, open: Boolean, onTap: () -> Unit) {
+private fun TaskRow(placed: PlacedTask, open: Boolean, agents: Int, onTap: () -> Unit) {
     val task = placed.task
     // Finished but still in its place, so that you see it finish.
     val justDone = task.done && placed.group < BoardGroup.DoneToday && !placed.removed
@@ -628,12 +633,16 @@ private fun TaskRow(placed: PlacedTask, open: Boolean, onTap: () -> Unit) {
         }
         Spacer(Modifier.width(11.dp))
         Column(Modifier.weight(1f)) {
-            Text(
-                task.title,
-                style = Type.body.copy(fontWeight = FontWeight.SemiBold),
-                maxLines = if (open) 4 else 1,
-                overflow = TextOverflow.Ellipsis,
-            )
+            Row(verticalAlignment = Alignment.CenterVertically) {
+                Text(
+                    task.title,
+                    style = Type.body.copy(fontWeight = FontWeight.SemiBold),
+                    maxLines = if (open) 4 else 1,
+                    overflow = TextOverflow.Ellipsis,
+                    modifier = Modifier.weight(1f, fill = false),
+                )
+                if (agents > 0) AgentCount(agents, Modifier.padding(start = 7.dp))
+            }
             val line = if (placed.removed) "No longer on the board" else task.line
             line?.let { Text(it, style = Type.small, maxLines = if (open) 4 else 1, overflow = TextOverflow.Ellipsis) }
         }
@@ -648,6 +657,22 @@ private fun TaskRow(placed: PlacedTask, open: Boolean, onTap: () -> Unit) {
                 overflow = TextOverflow.Ellipsis,
             )
         }
+    }
+}
+
+/** How many agents are at work on a task: the same blue as working, and nothing at all when none are. */
+@Composable
+internal fun AgentCount(count: Int, modifier: Modifier = Modifier) {
+    Row(
+        modifier
+            .background(Palette.accentSoft, RoundedCornerShape(50))
+            .semantics(mergeDescendants = true) { contentDescription = if (count == 1) "1 agent working" else "$count agents working" }
+            .padding(start = 5.dp, end = 7.dp, top = 1.dp, bottom = 1.dp),
+        verticalAlignment = Alignment.CenterVertically,
+    ) {
+        Icon(Icons.Outlined.SmartToy, contentDescription = null, tint = Palette.accent, modifier = Modifier.size(13.dp))
+        Spacer(Modifier.width(3.dp))
+        Text("$count", style = Type.small.copy(color = Palette.accent, fontWeight = FontWeight.SemiBold))
     }
 }
 
@@ -676,6 +701,7 @@ private fun TaskDetail(
     agents: List<BoardAgent>?,
     agentsFailed: Boolean,
     onStop: (String) -> Unit,
+    onOpenAgent: (BoardAgent) -> Unit,
     onAsk: () -> Unit,
     onShowInChat: () -> Unit,
 ) {
@@ -693,7 +719,7 @@ private fun TaskDetail(
         task.about?.let { Text(it, style = Type.body, modifier = Modifier.padding(bottom = 9.dp)) }
         task.stages.forEachIndexed { i, stage -> StageLine(task, i, stage, names) }
         Text("Agents on this task", style = Type.body.copy(fontWeight = FontWeight.SemiBold), modifier = Modifier.padding(top = 12.dp, bottom = 5.dp))
-        AgentList(agents, agentsFailed, "None right now", onStop)
+        AgentList(agents, agentsFailed, "None right now", onStop, onOpenAgent)
         Row(Modifier.padding(top = 10.dp), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
             BoardButton("Ask about this", Modifier.weight(1f), onAsk)
             BoardButton("Show in chat", Modifier.weight(1f), onShowInChat)
@@ -736,7 +762,7 @@ private fun StageLine(task: BoardTask, index: Int, stage: String, nameWidth: and
 }
 
 @Composable
-private fun AgentList(agents: List<BoardAgent>?, failed: Boolean, none: String, onStop: (String) -> Unit, lineAbove: Boolean = true) {
+private fun AgentList(agents: List<BoardAgent>?, failed: Boolean, none: String, onStop: (String) -> Unit, onOpen: (BoardAgent) -> Unit, lineAbove: Boolean = true) {
     when {
         // Out of reach: what was last heard could be long over, so it is not shown as happening now.
         failed -> Text("Can't reach the server right now", style = Type.small, modifier = Modifier.padding(vertical = 4.dp))
@@ -746,36 +772,42 @@ private fun AgentList(agents: List<BoardAgent>?, failed: Boolean, none: String, 
             // In "Other agents" the row above has drawn the first line already.
             if (i > 0 || lineAbove) Spacer(Modifier.fillMaxWidth().height(1.dp).background(HAIRLINE))
             Row(Modifier.heightIn(min = 46.dp), verticalAlignment = Alignment.CenterVertically) {
-                Column(Modifier.weight(1f).padding(vertical = 5.dp)) {
+                Column(Modifier.weight(1f).clickable { onOpen(a) }.padding(vertical = 5.dp)) {
                     Text(a.description, style = Type.body, maxLines = 2, overflow = TextOverflow.Ellipsis)
                     Text(
                         listOf(BoardWords.doing(a.lastTool), BoardWords.steps(a.steps), BoardWords.lasted(System.currentTimeMillis() - a.startedAt)).joinToString(" · "),
                         style = Type.small,
                     )
                 }
-                Text("Stop", style = Type.body.copy(color = Palette.error), modifier = Modifier.clickable { onStop(a.id) }.padding(start = 14.dp, top = 12.dp, bottom = 12.dp))
+                Icon(Icons.Filled.KeyboardArrowRight, contentDescription = "Open ${a.description}", tint = Palette.muted, modifier = Modifier.clickable { onOpen(a) }.padding(start = 6.dp).size(20.dp))
+                Text("Stop", style = Type.body.copy(color = Palette.error), modifier = Modifier.clickable { onStop(a.id) }.padding(start = 12.dp, top = 12.dp, bottom = 12.dp))
             }
         }
     }
 }
 
 @Composable
-private fun EmptyBoard(asked: Boolean, unsupported: Boolean, onFill: () -> Unit, modifier: Modifier) {
+private fun EmptyBoard(asked: Boolean, unsupported: Boolean, live: Live, onFill: () -> Unit, modifier: Modifier) {
     // Kept past the moment the message is sent, until a board arrives.
     var tapped by rememberSaveable { mutableStateOf(false) }
     Column(modifier.fillMaxSize().padding(28.dp), verticalArrangement = Arrangement.Center, horizontalAlignment = Alignment.CenterHorizontally) {
-        Text("No tasks yet", style = Type.title.copy(fontWeight = FontWeight.SemiBold))
-        Text(
-            when {
-                unsupported -> "The server needs an update before it can show tasks."
-                asked || tapped -> "Asked. Tasks appear here as soon as the main agent adds them."
-                else -> "For bigger jobs the main agent starts a list by itself."
-            },
-            style = Type.body.copy(color = Palette.muted),
-            textAlign = TextAlign.Center,
-            modifier = Modifier.padding(top = 6.dp, bottom = 16.dp),
-        )
-        if (!unsupported && !asked && !tapped) BoardButton("Ask the main agent to fill this in") { tapped = true; onFill() }
+        // Empty only once the server has said so: until then, whether there are tasks is not known.
+        if (live != Live.On && !unsupported) {
+            Text(if (live == Live.Off) "Not connected" else "Connecting…", style = Type.body.copy(color = Palette.muted))
+        } else {
+            Text("No tasks yet", style = Type.title.copy(fontWeight = FontWeight.SemiBold))
+            Text(
+                when {
+                    unsupported -> "The server needs an update before it can show tasks."
+                    asked || tapped -> "Asked. Tasks appear here as soon as the main agent adds them."
+                    else -> "For bigger jobs the main agent starts a list by itself."
+                },
+                style = Type.body.copy(color = Palette.muted),
+                textAlign = TextAlign.Center,
+                modifier = Modifier.padding(top = 6.dp, bottom = 16.dp),
+            )
+            if (!unsupported && !asked && !tapped) BoardButton("Ask the main agent to fill this in") { tapped = true; onFill() }
+        }
     }
 }
 

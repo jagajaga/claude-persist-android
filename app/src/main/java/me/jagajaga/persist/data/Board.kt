@@ -68,6 +68,10 @@ data class BoardAgent(
     val lastTool: String? = null,
 )
 
+/** What one agent has done, oldest first (AgentLog in protocol.ts). */
+@Serializable
+data class AgentLog(val events: List<kotlinx.serialization.json.JsonObject> = emptyList(), val done: Boolean = false, val hasEarlier: Boolean = false)
+
 /** Which decision a message answers; sent with it, so the server marks both or neither. */
 @Serializable
 data class BoardAnswer(val decisionId: String, val option: String)

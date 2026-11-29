@@ -330,6 +330,12 @@ class Store(
         scope.launch { flushOutbox() }
     }
 
+    /** One agent's events after [sinceSeq]. */
+    suspend fun agentLog(sessionId: String, agentId: String, sinceSeq: Int): AgentLog = json.decodeFromJsonElement(
+        AgentLog.serializer(),
+        gw.request("agentLog", mapOf("sessionId" to JsonPrimitive(sessionId), "agentId" to JsonPrimitive(agentId), "sinceSeq" to JsonPrimitive(sinceSeq)))!!,
+    )
+
     /** The chat as it was around event [seq], for "Show in chat"; empty when it no longer goes back that far. */
     suspend fun around(sessionId: String, seq: Int): List<JsonObject> {
         val result = gw.request(

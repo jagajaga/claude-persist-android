@@ -26,7 +26,7 @@ data class TalkReply(val seq: Int, val at: Long = 0, val text: String = "", val 
 
 /** What is running in a chat: the main agent, its agents, and background commands. */
 @Serializable
-data class ChatActivity(val running: Boolean = false, val agents: Int = 0, val background: Int = 0) {
+data class ChatActivity(val running: Boolean = false, val agents: Int = 0, val background: Int = 0, val byTask: Map<String, Int> = emptyMap()) {
     val working: Boolean get() = running || agents > 0
 }
 

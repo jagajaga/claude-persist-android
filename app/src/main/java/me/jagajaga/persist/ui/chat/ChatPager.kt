@@ -64,6 +64,8 @@ fun ChatPager(store: Store, startId: String, onBack: () -> Unit, onMove: (String
     var ask by remember { mutableStateOf<String?>(null) }
     // Where "Show in chat" went, until you go back to the latest.
     var moments by remember { mutableStateOf<Map<String, Moment>>(emptyMap()) }
+    // An agent opened from a chat's board, by chat.
+    var agentOpen by remember { mutableStateOf<Map<String, me.jagajaga.persist.data.BoardAgent>>(emptyMap()) }
     // The chats whose replies are open over their board.
     var talking by rememberSaveable { mutableStateOf(listOf<String>()) }
     fun openTalk(id: String, open: Boolean) {
@@ -90,6 +92,7 @@ fun ChatPager(store: Store, startId: String, onBack: () -> Unit, onMove: (String
         replying = current in tasksView && current in talking,
         onView = { tasks ->
             moments = moments - current
+            agentOpen = agentOpen - current
             store.boards.showTasks(current, tasks)
         },
         ask = ask,
@@ -110,6 +113,7 @@ fun ChatPager(store: Store, startId: String, onBack: () -> Unit, onMove: (String
             val id = ids[page]
             val moment = moments[id]
             when {
+                id in tasksView && agentOpen[id] != null -> AgentView(store, id, agentOpen.getValue(id), onClose = { agentOpen = agentOpen - id }, Modifier.fillMaxSize())
                 id in tasksView -> {
                     val showInChat: (Int, Long) -> Unit = { seq, at ->
                         moments = moments + (id to Moment(seq, at))
@@ -125,7 +129,7 @@ fun ChatPager(store: Store, startId: String, onBack: () -> Unit, onMove: (String
                             showInChat(seq, at)
                         },
                         Modifier.fillMaxSize(),
-                    ) { modifier -> BoardScreen(store, id, onAsk = { ask = it }, onShowInChat = showInChat, modifier) }
+                    ) { modifier -> BoardScreen(store, id, onAsk = { ask = it }, onShowInChat = showInChat, onOpenAgent = { agentOpen = agentOpen + (id to it) }, modifier = modifier) }
                 }
                 moment != null -> ChatMoment(store, id, moment, onLatest = { moments = moments - id }, Modifier.fillMaxSize())
                 else -> ChatThread(store, id, Modifier.fillMaxSize())
