@@ -74,10 +74,14 @@ import me.jagajaga.persist.data.BoardPlacement
 import me.jagajaga.persist.data.BoardSeen
 import me.jagajaga.persist.data.BoardTask
 import me.jagajaga.persist.data.BoardWords
+import me.jagajaga.persist.data.ChatActivity
 import me.jagajaga.persist.data.OutgoingMessage
 import me.jagajaga.persist.data.PlacedTask
 import me.jagajaga.persist.data.Store
+import me.jagajaga.persist.data.TalkWords
+import me.jagajaga.persist.net.ConnectionState
 import me.jagajaga.persist.ui.Palette
+import me.jagajaga.persist.ui.StatusDot
 import me.jagajaga.persist.ui.Type
 import me.jagajaga.persist.ui.clock
 import java.text.SimpleDateFormat
@@ -144,7 +148,16 @@ fun BoardScreen(
     val sessions by store.sessions.collectAsState()
     val outgoing by store.outgoing.collectAsState()
     val unsupported by store.boards.unsupported.collectAsState()
-    val working = sessions.firstOrNull { it.id == sessionId }?.working == true
+    val talk by store.talk.state(sessionId).collectAsState()
+    val connection by store.connection.collectAsState()
+    val following by store.boards.following.collectAsState()
+    val live = when {
+        connection !is ConnectionState.Online -> if (connection is ConnectionState.Connecting) Live.Connecting else Live.Off
+        following != sessionId -> Live.Connecting
+        else -> Live.On
+    }
+    // A server that does not say what is running leaves the chat list's word for it.
+    val working = talk.activity?.working ?: (sessions.firstOrNull { it.id == sessionId }?.working == true)
     val context = LocalContext.current.applicationContext
 
     // Where "since you looked" starts: fixed while you read, and moved on each
@@ -178,7 +191,7 @@ fun BoardScreen(
         )
         return
     }
-    BoardList(store, sessionId, shown, since, working, outgoing.filter { it.sessionId == sessionId }, onAsk, onShowInChat, modifier)
+    BoardList(store, sessionId, shown, since, live, talk.activity, working, outgoing.filter { it.sessionId == sessionId }, onAsk, onShowInChat, modifier)
 }
 
 @Composable
@@ -187,6 +200,8 @@ private fun BoardList(
     sessionId: String,
     board: Board,
     since: BoardSeen?,
+    live: Live,
+    activity: ChatActivity?,
     working: Boolean,
     outgoing: List<OutgoingMessage>,
     onAsk: (String) -> Unit,
@@ -260,7 +275,7 @@ private fun BoardList(
             if (otherOpen) add(Line.OtherAgentsOpen)
         }
     }
-    val before = 1 + board.decisions.size + if (board.tasks.isEmpty()) 0 else 1
+    val before = 2 + board.decisions.size + if (board.tasks.isEmpty()) 0 else 1
     fun jump(group: BoardGroup) {
         if (groups[group].isNullOrEmpty()) return
         val hadTop = if (BoardGroup.Working.name in unfolded) workingRows.size else 0
@@ -303,8 +318,9 @@ private fun BoardList(
     }
 
     LazyColumn(state = listState, modifier = modifier.fillMaxWidth(), contentPadding = PaddingValues(start = 14.dp, end = 14.dp, top = 10.dp, bottom = 10.dp)) {
+        item(key = "live") { LiveLine(live, activity, board.updatedAt) }
         item(key = "note") {
-            NoteCard(board, since, stale = BoardWords.stale(board, working, now), all = allChanges, onAll = { allChanges = !allChanges })
+            NoteCard(board, since, stale = live == Live.On && BoardWords.stale(board, working, now), all = allChanges, onAll = { allChanges = !allChanges })
         }
         for (d in board.decisions) {
             item(key = "d-${d.id}") {
@@ -360,6 +376,44 @@ private fun Dot(color: Color, hollow: Boolean = false, size: androidx.compose.ui
     Box(if (hollow) Modifier.size(size).border(1.5.dp, color, CircleShape) else Modifier.size(size).background(color, CircleShape))
 }
 
+/** Whether what is on the board is what the server has now. */
+private enum class Live { On, Connecting, Off }
+
+/** "Live · 12 agents working", or that it is not live and how old it is. */
+@Composable
+private fun LiveLine(live: Live, activity: ChatActivity?, updatedAt: Long) {
+    Row(Modifier.fillMaxWidth().padding(start = 2.dp, end = 2.dp, bottom = 8.dp), verticalAlignment = Alignment.CenterVertically) {
+        when {
+            live != Live.On -> Dot(WAITING)
+            activity?.working == true -> StatusDot(working = true)
+            else -> Dot(Palette.ok)
+        }
+        Spacer(Modifier.width(7.dp))
+        Text(
+            when (live) {
+                Live.On -> "Live"
+                Live.Connecting -> "Connecting…"
+                Live.Off -> "Not connected"
+            },
+            style = Type.small.copy(
+                color = if (live != Live.On) Palette.muted else if (activity?.working == true) Palette.accent else Palette.ok,
+                fontWeight = FontWeight.SemiBold,
+            ),
+        )
+        Spacer(Modifier.width(7.dp))
+        Text(
+            when {
+                live != Live.On -> "Last updated ${moment(updatedAt)}"
+                activity != null -> TalkWords.running(activity)
+                else -> ""
+            },
+            style = Type.small,
+            maxLines = 1,
+            overflow = TextOverflow.Ellipsis,
+        )
+    }
+}
+
 @Composable
 private fun NoteCard(board: Board, since: BoardSeen?, stale: Boolean, all: Boolean, onAll: () -> Unit) {
     Column(
@@ -370,7 +424,7 @@ private fun NoteCard(board: Board, since: BoardSeen?, stale: Boolean, all: Boole
             .padding(horizontal = 13.dp, vertical = 10.dp),
     ) {
         Row(verticalAlignment = Alignment.CenterVertically) {
-            Text("Main agent", style = Type.body.copy(fontWeight = FontWeight.SemiBold), modifier = Modifier.weight(1f))
+            Text("Main agent’s note", style = Type.body.copy(fontWeight = FontWeight.SemiBold), modifier = Modifier.weight(1f))
             if (stale) Text("May be out of date · ", style = Type.small.copy(color = Palette.warn))
             Text(moment(board.updatedAt), style = Type.small)
         }

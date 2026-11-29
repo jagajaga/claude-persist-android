@@ -64,6 +64,19 @@ fun ChatPager(store: Store, startId: String, onBack: () -> Unit, onMove: (String
     var ask by remember { mutableStateOf<String?>(null) }
     // Where "Show in chat" went, until you go back to the latest.
     var moments by remember { mutableStateOf<Map<String, Moment>>(emptyMap()) }
+    // The chats whose replies are open over their board.
+    var talking by rememberSaveable { mutableStateOf(listOf<String>()) }
+    fun openTalk(id: String, open: Boolean) {
+        talking = if (open) talking + id else talking - id
+    }
+    // Seen in the chat is read, whichever view it is read in.
+    val talk by store.talk.state(current).collectAsState()
+    val newest = talk.replies.lastOrNull()?.seq
+    val inChat = current !in tasksView && moments[current] == null
+    LifecycleStartEffect(current, inChat, newest) {
+        if (inChat && newest != null) store.talk.markRead(current, newest)
+        onStopOrDispose {}
+    }
     // The badge needs the board in either view, but only for the chat in view and only on screen.
     LifecycleStartEffect(current) {
         val follow = store.boards.follow(current)
@@ -74,6 +87,7 @@ fun ChatPager(store: Store, startId: String, onBack: () -> Unit, onMove: (String
         store,
         current,
         tasks = current in tasksView,
+        replying = current in tasksView && current in talking,
         onView = { tasks ->
             moments = moments - current
             store.boards.showTasks(current, tasks)
@@ -96,16 +110,23 @@ fun ChatPager(store: Store, startId: String, onBack: () -> Unit, onMove: (String
             val id = ids[page]
             val moment = moments[id]
             when {
-                id in tasksView -> BoardScreen(
-                    store,
-                    id,
-                    onAsk = { ask = it },
-                    onShowInChat = { seq, at ->
+                id in tasksView -> {
+                    val showInChat: (Int, Long) -> Unit = { seq, at ->
                         moments = moments + (id to Moment(seq, at))
                         store.boards.showTasks(id, false)
-                    },
-                    Modifier.fillMaxSize(),
-                )
+                    }
+                    BoardWithTalk(
+                        store,
+                        id,
+                        open = id in talking,
+                        onOpen = { openTalk(id, it) },
+                        onOpenInChat = { seq, at ->
+                            openTalk(id, false)
+                            showInChat(seq, at)
+                        },
+                        Modifier.fillMaxSize(),
+                    ) { modifier -> BoardScreen(store, id, onAsk = { ask = it }, onShowInChat = showInChat, modifier) }
+                }
                 moment != null -> ChatMoment(store, id, moment, onLatest = { moments = moments - id }, Modifier.fillMaxSize())
                 else -> ChatThread(store, id, Modifier.fillMaxSize())
             }

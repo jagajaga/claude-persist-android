@@ -134,6 +134,11 @@ object Notifications {
         if (pending.boardSeen(sessionId)) NotificationManagerCompat.from(context).cancel(idFor(sessionId, NotifyRules.ATTENTION))
     }
 
+    /** A chat's replies were read on its board. */
+    fun repliesSeen(context: Context, sessionId: String) {
+        NotificationManagerCompat.from(context).cancel(idFor(sessionId, NotifyRules.DONE))
+    }
+
     /** Post it, unless you are looking at that very chat right now. */
     fun maybePost(context: Context, sessionId: String, event: kotlinx.serialization.json.JsonObject) {
         val c = context.container
@@ -174,8 +179,9 @@ object Notifications {
         val c = context.container
         if (requestId != null && notice.channel == NotifyRules.ATTENTION) pending.asked(sessionId, requestId)
         val fromBoard = PendingRequests.isBoard(requestId)
-        // The board shows its own decisions. A request in the chat is not on the board, so there it still notifies.
-        if (AppVisibility.visible && (c.store.isOpen(sessionId) || (fromBoard && c.store.boards.isShown(sessionId)))) return
+        // The board shows its decisions and the replies. A request in the chat is not on the board, so there it still notifies.
+        val onBoard = fromBoard || notice.channel == NotifyRules.DONE
+        if (AppVisibility.visible && (c.store.isOpen(sessionId) || (onBoard && c.store.boards.isShown(sessionId)))) return
         // Each kind has its own switch in Settings.
         val wanted = if (notice.channel == NotifyRules.ATTENTION) c.settings.notifyNeedsMe else c.settings.notifyDone
         if (!wanted) return

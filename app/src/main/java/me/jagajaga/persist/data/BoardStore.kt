@@ -39,6 +39,8 @@ class BoardStore(
     private val scope: CoroutineScope,
     private val now: () -> Long = System::currentTimeMillis,
     private val retryMs: Long = 5_000,
+    /** The server now sends this chat's changes. */
+    private val onFollowed: (String) -> Unit = {},
 ) {
     private val json = Json { ignoreUnknownKeys = true; explicitNulls = false }
     private val seenSerializer = MapSerializer(String.serializer(), BoardSeen.serializer())
@@ -79,6 +81,14 @@ class BoardStore(
 
     /** What the server was last told to send on this connection. Only touched under [lock]. */
     private var watched: String? = null
+        set(value) {
+            field = value
+            _following.value = value
+        }
+    private val _following = MutableStateFlow<String?>(null)
+    /** The chat whose changes the server is sending. While the connection is down, the last one it was. */
+    val following: StateFlow<String?> = _following
+
     private val lock = Mutex()
     private var retry: Job? = null
 
@@ -124,6 +134,7 @@ class BoardStore(
                 val held = flowFor(want).value
                 val newer = snapshot != null && held != null && snapshot.updatedAt > held.updatedAt
                 if (want !in pushed || newer) set(want, snapshot)
+                onFollowed(want)
             } catch (e: kotlinx.coroutines.CancellationException) {
                 throw e
             } catch (e: GatewayException) {

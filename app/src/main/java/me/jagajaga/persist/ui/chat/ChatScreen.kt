@@ -128,6 +128,8 @@ fun ChatFrame(
     strip: List<SessionInfo>,
     /** Showing this chat's tasks rather than the chat. */
     tasks: Boolean,
+    /** The board's reply panel is open: what you type answers it. */
+    replying: Boolean,
     onView: (tasks: Boolean) -> Unit,
     /** Text to start a message with, once; [onAsked] when the composer has it. */
     ask: String?,
@@ -147,7 +149,8 @@ fun ChatFrame(
     Column(
         Modifier
             .fillMaxSize()
-            .background(Palette.page)
+            // One surface from the reply panel down to the edge of the screen: no seam at the composer.
+            .background(if (replying) Palette.surface else Palette.page)
             .navigationBarsPadding()
             .imePadding(),
     ) {
@@ -171,6 +174,7 @@ fun ChatFrame(
             session,
             draftKey = sessionId,
             oneLine = tasks,
+            replying = replying,
             ask = ask,
             onAsked = onAsked,
             pill = session?.let { Options.pill(it.model, it.activeModel, it.effort, models) } ?: "Default",
@@ -274,7 +278,7 @@ fun ChatThread(store: Store, sessionId: String, modifier: Modifier = Modifier) {
             }
         }
         // Follow the conversation while pinned to the bottom.
-        LaunchedEffect(items.size, streaming.length, thinking.length, session?.working) {
+        LaunchedEffect(items.size, streaming.length, thinking.length, session?.running) {
             if (landed && pinned) toBottom()
         }
         // The keyboard opening or closing resizes the list from below. At the
@@ -331,7 +335,7 @@ fun ChatThread(store: Store, sessionId: String, modifier: Modifier = Modifier) {
             }
             if (thinking.isNotBlank()) item(key = "thinking-live") { ThinkingCard(thinking, live = true, agent = null, key = "thinking-live") }
             if (streaming.isNotBlank()) item(key = "streaming") { StreamingText(streaming) }
-            if (session?.working == true) item(key = "working") {
+            if (session?.running == true) item(key = "working") {
                 WorkingRow(ThreadModel.turnStart(events), onStop = { scope.launch { runCatching { store.interrupt(sessionId) } } })
             }
         }
@@ -444,7 +448,7 @@ private fun TopBar(session: SessionInfo?, tasks: Boolean, decisions: Int, onView
             )
         }
         ViewSwitch(tasks, decisions, onView)
-        if (session?.working == true) {
+        if (session?.running == true) {
             IconButton(onClick = onStop) { Icon(Icons.Filled.Stop, contentDescription = "Stop", tint = Palette.error) }
         }
         // Close this tab: the chat goes on running on the server, it just leaves your tabs.
@@ -1035,6 +1039,7 @@ private fun Composer(
     draftKey: String,
     /** On the task board: just the text, what to attach and Send. */
     oneLine: Boolean,
+    replying: Boolean,
     ask: String?,
     onAsked: () -> Unit,
     pill: String,
@@ -1091,7 +1096,7 @@ private fun Composer(
     // The same three parts in both layouts, so the board's composer is the chat's, only shorter.
     val field: @Composable (Modifier) -> Unit = { modifier ->
         Box(modifier.heightIn(min = 28.dp, max = 220.dp), contentAlignment = Alignment.CenterStart) {
-            if (text.isEmpty()) Text(if (oneLine) "Message the main agent…" else "Message Claude…", style = Type.body.copy(color = Palette.faint))
+            if (text.isEmpty()) Text(if (replying) "Reply…" else if (oneLine) "Message the main agent…" else "Message Claude…", style = Type.body.copy(color = Palette.faint))
             BasicTextField(
                 state = textState,
                 textStyle = Type.body,

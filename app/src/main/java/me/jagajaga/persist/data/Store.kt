@@ -98,15 +98,24 @@ class Store(
     private val flushLock = Mutex()
     private val saveJobs = ConcurrentHashMap<String, Job>()
 
+    private val smallFiles = object : BoardFiles {
+        override fun read(name: String) = File(dir, name).takeIf { it.exists() }?.readText()
+        override fun write(name: String, text: String) = saveText(name) { text }
+    }
+
+    /** What each chat's main agent and you last said, for its board. */
+    val talk = TalkStore(request = { op, params -> gw.request(op, params) }, files = smallFiles, scope = scope)
+
     /** Each chat's task board. */
-    val boards = BoardStore(
+    val boards: BoardStore = BoardStore(
         request = { op, params -> gw.request(op, params) },
-        files = object : BoardFiles {
-            override fun read(name: String) = File(dir, name).takeIf { it.exists() }?.readText()
-            override fun write(name: String, text: String) = saveText(name) { text }
-        },
+        files = smallFiles,
         scope = scope,
+        onFollowed = { id -> scope.launch { runCatching { talk.load(id, stillWanted = { boards.following.value == id }) } } },
     )
+
+    /** The connection to the server. */
+    val connection: StateFlow<me.jagajaga.persist.net.ConnectionState> = gw.state
 
     init {
         scope.launch { gw.connected.collect { onConnected() } }
@@ -174,6 +183,7 @@ class Store(
                 _agents.value = _agents.value + (sessionId to list)
             }
             "board" -> boards.onPush(message)
+            "talk" -> talk.onPush(message)
             "rateLimits" -> runCatching { _usage.value = json.decodeFromJsonElement(UsageSnapshot.serializer(), message["usage"]!!) }
         }
     }

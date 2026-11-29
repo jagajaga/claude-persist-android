@@ -22,6 +22,9 @@ data class SessionInfo(
     val busy: Boolean = false,
     val retryAt: Long? = null,
 ) {
+    /** The main agent is in a turn, which is what Stop stops. */
+    val running: Boolean get() = status == "running"
+
     /** Working, whatever `status` says: a turn, or subagents still going. */
     val working: Boolean get() = status == "running" || busy
 
