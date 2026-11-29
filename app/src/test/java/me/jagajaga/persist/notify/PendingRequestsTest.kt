@@ -27,4 +27,18 @@ class PendingRequestsTest {
     fun `an answer to something never seen clears what is up`() {
         assertTrue(PendingRequests().answered("s", "unknown"))
     }
+
+    @Test
+    fun `opening the board settles its decisions but not a request in the chat`() {
+        val p = PendingRequests()
+        assertFalse("nothing known: leave what is there", p.boardSeen("a"))
+        p.asked("a", "board:colour")
+        assertTrue(p.boardSeen("a"))
+        p.asked("a", "board:colour")
+        p.asked("a", "r1")
+        assertFalse(p.boardSeen("a"))
+        assertTrue(p.answered("a", "r1"))
+        p.asked("b", "r2")
+        assertFalse(p.boardSeen("b"))
+    }
 }

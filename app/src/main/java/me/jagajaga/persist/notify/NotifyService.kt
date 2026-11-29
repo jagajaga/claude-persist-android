@@ -88,6 +88,8 @@ object Notifications {
     const val CONNECTION = "connection"
     const val ONGOING_ID = 1
     const val EXTRA_CHAT = "openChat"
+    /** Open the chat's task board rather than the chat. */
+    const val EXTRA_TASKS = "openTasks"
 
     fun channels(context: Context) {
         val nm = context.getSystemService(NotificationManager::class.java)
@@ -102,13 +104,14 @@ object Notifications {
         })
     }
 
-    fun openApp(context: Context, sessionId: String?): PendingIntent {
+    fun openApp(context: Context, sessionId: String?, tasks: Boolean = false): PendingIntent {
         val intent = Intent(context, MainActivity::class.java)
             .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_SINGLE_TOP)
-            .apply { sessionId?.let { putExtra(EXTRA_CHAT, it) } }
+            .apply { sessionId?.let { putExtra(EXTRA_CHAT, it).putExtra(EXTRA_TASKS, tasks) } }
         return PendingIntent.getActivity(
             context,
-            sessionId?.hashCode() ?: 0,
+            // Intents differing only in their extras are one intent to Android: the two must not share a code.
+            sessionId?.let { (it + if (tasks) "/tasks" else "").hashCode() } ?: 0,
             intent,
             PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE,
         )
@@ -124,6 +127,11 @@ object Notifications {
         val nm = NotificationManagerCompat.from(context)
         nm.cancel(idFor(sessionId, NotifyRules.ATTENTION))
         nm.cancel(idFor(sessionId, NotifyRules.DONE))
+    }
+
+    /** Its task board was opened: its decisions have been seen, but not what waits in the chat itself. */
+    fun boardSeen(context: Context, sessionId: String) {
+        if (pending.boardSeen(sessionId)) NotificationManagerCompat.from(context).cancel(idFor(sessionId, NotifyRules.ATTENTION))
     }
 
     /** Post it, unless you are looking at that very chat right now. */
@@ -165,7 +173,9 @@ object Notifications {
     fun post(context: Context, sessionId: String, notice: NotifyRules.Notice, requestId: String? = null) {
         val c = context.container
         if (requestId != null && notice.channel == NotifyRules.ATTENTION) pending.asked(sessionId, requestId)
-        if (AppVisibility.visible && c.store.isOpen(sessionId)) return
+        val fromBoard = PendingRequests.isBoard(requestId)
+        // The board shows its own decisions. A request in the chat is not on the board, so there it still notifies.
+        if (AppVisibility.visible && (c.store.isOpen(sessionId) || (fromBoard && c.store.boards.isShown(sessionId)))) return
         // Each kind has its own switch in Settings.
         val wanted = if (notice.channel == NotifyRules.ATTENTION) c.settings.notifyNeedsMe else c.settings.notifyDone
         if (!wanted) return
@@ -179,7 +189,7 @@ object Notifications {
             .setAutoCancel(true)
             .setPriority(if (notice.channel == NotifyRules.ATTENTION) NotificationCompat.PRIORITY_HIGH else NotificationCompat.PRIORITY_DEFAULT)
             .setCategory(if (notice.channel == NotifyRules.ATTENTION) NotificationCompat.CATEGORY_MESSAGE else NotificationCompat.CATEGORY_STATUS)
-            .setContentIntent(openApp(context, sessionId))
+            .setContentIntent(openApp(context, sessionId, tasks = fromBoard))
             .build()
         // One per chat and kind: a newer one replaces the last rather than piling up.
         val id = idFor(sessionId, notice.channel)

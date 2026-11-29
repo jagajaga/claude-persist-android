@@ -83,8 +83,12 @@ class Store(
     /** Chats whose attach the daemon has answered: from then on every event of theirs arrives. */
     private val attached = ConcurrentHashMap.newKeySet<String>()
 
-    /** Chats on screen right now; kept attached across reconnects. */
-    private val open = ConcurrentHashMap.newKeySet<String>()
+    /**
+     * Chats on screen right now, kept attached across reconnects, and by how
+     * many screens: one opened again over itself (a tapped notification) is on
+     * two until the old one goes, which used to detach the new one.
+     */
+    private val open = OpenChats()
 
     @Volatile
     private var feedWanted = false
@@ -93,6 +97,16 @@ class Store(
 
     private val flushLock = Mutex()
     private val saveJobs = ConcurrentHashMap<String, Job>()
+
+    /** Each chat's task board. */
+    val boards = BoardStore(
+        request = { op, params -> gw.request(op, params) },
+        files = object : BoardFiles {
+            override fun read(name: String) = File(dir, name).takeIf { it.exists() }?.readText()
+            override fun write(name: String, text: String) = saveText(name) { text }
+        },
+        scope = scope,
+    )
 
     init {
         scope.launch { gw.connected.collect { onConnected() } }
@@ -106,7 +120,8 @@ class Store(
         attached.clear()
         runCatching { refreshSessions() }
         runCatching { _usage.value = json.decodeFromJsonElement(UsageSnapshot.serializer(), gw.request("listRateLimits")!!) }
-        for (id in open.toList()) runCatching { attach(id) }
+        for (id in open.ids()) runCatching { attach(id) }
+        runCatching { boards.onConnected() }
         flushOutbox()
         if (feedWanted) runCatching { subscribeFeed() }
     }
@@ -158,6 +173,7 @@ class Store(
                 val list = runCatching { json.decodeFromJsonElement(ListSerializer(ActiveAgent.serializer()), message["agents"]!!) }.getOrNull() ?: return
                 _agents.value = _agents.value + (sessionId to list)
             }
+            "board" -> boards.onPush(message)
             "rateLimits" -> runCatching { _usage.value = json.decodeFromJsonElement(UsageSnapshot.serializer(), message["usage"]!!) }
         }
     }
@@ -222,15 +238,15 @@ class Store(
 
     /** A chat came on screen: attach, and stay attached across reconnects. */
     fun openChat(sessionId: String) {
-        open.add(sessionId)
+        open.opened(sessionId)
         markViewed(sessionId)
         scope.launch { runCatching { attach(sessionId) } }
     }
 
     fun closeChat(sessionId: String) {
-        open.remove(sessionId)
-        attached.remove(sessionId)
         markViewed(sessionId)
+        if (!open.closed(sessionId)) return
+        attached.remove(sessionId)
         scope.launch { runCatching { gw.request("detach", mapOf("sessionId" to JsonPrimitive(sessionId))) } }
     }
 
@@ -292,6 +308,31 @@ class Store(
         outbox.add(sessionId, text, images, files)
         _outgoing.value = outbox.pending()
         scope.launch { flushOutbox() }
+    }
+
+    /** Answer a board decision: an ordinary message, which the server also marks as the answer. */
+    fun answerDecision(sessionId: String, decision: BoardDecision, option: String) {
+        // Asked of the outbox too, which remembers across a restart of the app.
+        if (outbox.pendingFor(sessionId).any { it.boardAnswer?.decisionId == decision.id }) return
+        if (!boards.answer(sessionId, decision, option)) return
+        outbox.add(sessionId, BoardWords.answer(decision, option), boardAnswer = BoardAnswer(decision.id, option))
+        _outgoing.value = outbox.pending()
+        scope.launch { flushOutbox() }
+    }
+
+    /** The chat as it was around event [seq], for "Show in chat"; empty when it no longer goes back that far. */
+    suspend fun around(sessionId: String, seq: Int): List<JsonObject> {
+        val result = gw.request(
+            "history",
+            mapOf(
+                "sessionId" to JsonPrimitive(sessionId),
+                "beforeSeq" to JsonPrimitive(seq + MOMENT_AFTER),
+                "limit" to JsonPrimitive(HISTORY_PAGE),
+            ),
+            timeoutMs = 20_000,
+            waitForConnectionMs = 10_000,
+        ) ?: return emptyList()
+        return json.decodeFromJsonElement(AttachResult.serializer(), result).events
     }
 
     private fun confirmSent(clientMessageId: String) {
@@ -409,6 +450,9 @@ class Store(
 
     /** Give up on a message that will not go. */
     fun discard(clientMessageId: String) {
+        outbox.pending().firstOrNull { it.clientMessageId == clientMessageId }?.let { m ->
+            m.boardAnswer?.let { boards.withdraw(m.sessionId, it.decisionId) }
+        }
         outbox.discard(clientMessageId)
         _outgoing.value = outbox.pending()
         scope.launch { flushOutbox() }
@@ -539,6 +583,9 @@ class Store(
             file.uploadedPath?.let { path -> buildJsonObject { put("kind", "file"); put("path", path) } }
         }
         if (attachments.isNotEmpty()) put("attachments", JsonArray(attachments))
+        message.boardAnswer?.let { answer ->
+            put("boardAnswer", buildJsonObject { put("decisionId", answer.decisionId); put("option", answer.option) })
+        }
     }
 
     /** Where a picked file is copied before it is sent; the outbox points here. */
@@ -777,7 +824,10 @@ class Store(
         runCatching { json.decodeFromString(serializer, File(dir, name).readText()) }.getOrNull()
 
     /** Debounced, atomic: a burst of events is one write, and a crash mid-write loses nothing. */
-    private fun <T> save(name: String, serializer: kotlinx.serialization.KSerializer<T>, value: T) {
+    private fun <T> save(name: String, serializer: kotlinx.serialization.KSerializer<T>, value: T) =
+        saveText(name) { json.encodeToString(serializer, value) }
+
+    private fun saveText(name: String, text: () -> String) {
         saveJobs[name]?.cancel()
         saveJobs[name] = scope.launch {
             delay(SAVE_DEBOUNCE_MS)
@@ -785,7 +835,7 @@ class Store(
                 val file = File(dir, name)
                 file.parentFile?.mkdirs()
                 val tmp = File(file.path + ".tmp")
-                tmp.writeText(json.encodeToString(serializer, value))
+                tmp.writeText(text())
                 if (!tmp.renameTo(file)) {
                     file.delete()
                     tmp.renameTo(file)
@@ -801,6 +851,8 @@ class Store(
         private const val CACHE_KEEP = 500
         private const val FEED_KEEP = 600
         private const val HISTORY_PAGE = 200
+        /** How much of what followed is shown with a moment in the chat. */
+        private const val MOMENT_AFTER = 40
         private val RETRY_STEPS_MS = longArrayOf(3_000, 10_000, 30_000, 60_000)
         /** Raw bytes per upload chunk: a few seconds each on a poor link, so a drop costs little. */
         private const val UPLOAD_CHUNK = 256 * 1024

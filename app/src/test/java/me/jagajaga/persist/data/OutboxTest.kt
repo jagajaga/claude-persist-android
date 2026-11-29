@@ -157,4 +157,11 @@ class OutboxTest {
         box.confirm(m.clientMessageId)
         assertFalse(photo.exists())
     }
+
+    @Test
+    fun `a decision's answer is kept with its message across a restart`() {
+        val file = File.createTempFile("outbox", ".json").apply { delete() }
+        Outbox(file).add("a", "Which?\nRed", boardAnswer = BoardAnswer("colour", "Red"))
+        assertEquals(BoardAnswer("colour", "Red"), Outbox(file).pending().single().boardAnswer)
+    }
 }

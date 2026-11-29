@@ -24,6 +24,8 @@ data class OutgoingMessage(
      * back the chat's later messages so they never arrive out of order.
      */
     val failed: String? = null,
+    /** The board decision this answers, when it was sent by tapping an option. */
+    val boardAnswer: BoardAnswer? = null,
 )
 
 @Serializable
@@ -119,6 +121,7 @@ class Outbox(private val file: File, private val now: () -> Long = System::curre
         text: String,
         images: List<OutgoingImage> = emptyList(),
         files: List<OutgoingFile> = emptyList(),
+        boardAnswer: BoardAnswer? = null,
     ): OutgoingMessage {
         val message = OutgoingMessage(
             clientMessageId = "phone-" + UUID.randomUUID().toString(),
@@ -127,6 +130,7 @@ class Outbox(private val file: File, private val now: () -> Long = System::curre
             createdAt = now(),
             images = images,
             files = files,
+            boardAnswer = boardAnswer,
         )
         items[message.clientMessageId] = message
         persist()

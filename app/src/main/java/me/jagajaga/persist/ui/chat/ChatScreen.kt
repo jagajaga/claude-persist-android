@@ -41,15 +41,18 @@ import androidx.compose.foundation.content.contentReceiver
 import androidx.compose.foundation.content.hasMediaType
 import androidx.compose.foundation.text.BasicTextField
 import androidx.compose.foundation.text.input.clearText
+import androidx.compose.foundation.text.input.placeCursorAtEnd
 import androidx.compose.foundation.text.input.rememberTextFieldState
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.ArrowBack
 import androidx.compose.material.icons.filled.ArrowUpward
+import androidx.compose.material.icons.filled.Checklist
 import androidx.compose.material.icons.filled.Close
 import androidx.compose.material.icons.filled.Menu
 import androidx.compose.material.icons.filled.Bolt
 import androidx.compose.material.icons.filled.Shield
 import androidx.compose.material.icons.filled.Stop
+import androidx.compose.material.icons.outlined.ChatBubbleOutline
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.OutlinedButton
@@ -77,6 +80,7 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.draw.drawBehind
+import androidx.compose.ui.focus.focusRequester
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.SolidColor
 import androidx.compose.ui.platform.LocalContext
@@ -122,6 +126,12 @@ fun ChatFrame(
     onBack: () -> Unit,
     /** The chats along the top, in swipe order; this one among them. */
     strip: List<SessionInfo>,
+    /** Showing this chat's tasks rather than the chat. */
+    tasks: Boolean,
+    onView: (tasks: Boolean) -> Unit,
+    /** Text to start a message with, once; [onAsked] when the composer has it. */
+    ask: String?,
+    onAsked: () -> Unit,
     onSelect: (String) -> Unit,
     onCloseTab: (String) -> Unit,
     onMove: (String) -> Unit,
@@ -141,7 +151,10 @@ fun ChatFrame(
             .navigationBarsPadding()
             .imePadding(),
     ) {
-        TopBar(session, onBack, onStop = { scope.launch { runCatching { store.interrupt(sessionId) } } }, onClose = { onCloseTab(sessionId) }, onMove = { onMove(sessionId) })
+        val board by store.boards.board(sessionId).collectAsState()
+        val answered by store.boards.answers.collectAsState()
+        val decisions = store.boards.waiting(sessionId, board, answered)
+        TopBar(session, tasks, decisions, onView, onBack, onStop = { scope.launch { runCatching { store.interrupt(sessionId) } } }, onClose = { onCloseTab(sessionId) }, onMove = { onMove(sessionId) })
         if (strip.isNotEmpty()) ChatStrip(strip, sessionId, onSelect, onCloseTab)
         banner()
         thread()
@@ -157,6 +170,9 @@ fun ChatFrame(
         key(sessionId) { Composer(
             session,
             draftKey = sessionId,
+            oneLine = tasks,
+            ask = ask,
+            onAsked = onAsked,
             pill = session?.let { Options.pill(it.model, it.activeModel, it.effort, models) } ?: "Default",
             filesDir = store.outgoingFilesDir,
             contextFill = remember(events) { ThreadModel.contextFill(events) },
@@ -410,7 +426,7 @@ private fun ChatStrip(strip: List<SessionInfo>, current: String, onSelect: (Stri
 }
 
 @Composable
-private fun TopBar(session: SessionInfo?, onBack: () -> Unit, onStop: () -> Unit, onClose: () -> Unit, onMove: () -> Unit) {
+private fun TopBar(session: SessionInfo?, tasks: Boolean, decisions: Int, onView: (Boolean) -> Unit, onBack: () -> Unit, onStop: () -> Unit, onClose: () -> Unit, onMove: () -> Unit) {
     Row(
         Modifier.fillMaxWidth().background(Palette.surface).padding(end = 8.dp),
         verticalAlignment = Alignment.CenterVertically,
@@ -427,11 +443,47 @@ private fun TopBar(session: SessionInfo?, onBack: () -> Unit, onStop: () -> Unit
                 modifier = Modifier.clickable(enabled = session != null, onClick = onMove),
             )
         }
+        ViewSwitch(tasks, decisions, onView)
         if (session?.working == true) {
             IconButton(onClick = onStop) { Icon(Icons.Filled.Stop, contentDescription = "Stop", tint = Palette.error) }
         }
         // Close this tab: the chat goes on running on the server, it just leaves your tabs.
         IconButton(onClick = onClose) { Icon(Icons.Filled.Close, contentDescription = "Close tab") }
+    }
+}
+
+/** The chat or its tasks; in the chat, the tasks side counts the decisions waiting on you. */
+@Composable
+private fun ViewSwitch(tasks: Boolean, decisions: Int, onView: (Boolean) -> Unit) {
+    Row(Modifier.padding(start = 6.dp).background(Color(0xFFEEEEEE), RoundedCornerShape(12.dp)).padding(2.dp)) {
+        for (side in listOf(false, true)) {
+            val on = side == tasks
+            Box(
+                Modifier
+                    .size(width = 40.dp, height = 40.dp)
+                    .clip(RoundedCornerShape(10.dp))
+                    .background(if (on) Palette.surface else Color.Transparent)
+                    .clickable(enabled = !on) { onView(side) },
+                contentAlignment = Alignment.Center,
+            ) {
+                Icon(
+                    if (side) Icons.Filled.Checklist else Icons.Outlined.ChatBubbleOutline,
+                    contentDescription = if (side) (if (decisions > 0) "Tasks, $decisions waiting on you" else "Tasks") else "Chat",
+                    tint = if (on) Palette.accent else Palette.muted,
+                    modifier = Modifier.size(if (side) 23.dp else 20.dp),
+                )
+                if (side && !on && decisions > 0) {
+                    Box(
+                        Modifier.align(Alignment.TopEnd).padding(2.dp).size(16.dp).background(Palette.error, CircleShape),
+                        contentAlignment = Alignment.Center,
+                    ) {
+                        // In dp, not sp: it has to stay inside its circle whatever the text size.
+                        val size = with(androidx.compose.ui.platform.LocalDensity.current) { 10.dp.toSp() }
+                        Text("$decisions", style = Type.tiny.copy(color = Color.White, fontWeight = FontWeight.SemiBold, fontSize = size, lineHeight = size))
+                    }
+                }
+            }
+        }
     }
 }
 
@@ -981,6 +1033,10 @@ private fun WorkingRow(startedAt: Long?, onStop: () -> Unit) {
 private fun Composer(
     session: SessionInfo?,
     draftKey: String,
+    /** On the task board: just the text, what to attach and Send. */
+    oneLine: Boolean,
+    ask: String?,
+    onAsked: () -> Unit,
     pill: String,
     filesDir: java.io.File,
     contextFill: Double?,
@@ -996,6 +1052,18 @@ private fun Composer(
     val textState = rememberTextFieldState(Drafts.get(draftKey))
     DisposableEffect(draftKey) { onDispose { Drafts.put(draftKey, textState.text.toString()) } }
     val text = textState.text.toString()
+    val focus = remember { androidx.compose.ui.focus.FocusRequester() }
+    LaunchedEffect(ask) {
+        if (ask == null) return@LaunchedEffect
+        // Added to what you had already typed, never instead of it.
+        textState.edit {
+            if (length > 0 && !toString().endsWith("\n")) append("\n")
+            append(ask)
+            placeCursorAtEnd()
+        }
+        runCatching { focus.requestFocus() }
+        onAsked()
+    }
     val images = remember { mutableStateListOf<OutgoingImage>() }
     val files = remember { mutableStateListOf<OutgoingFile>() }
     var attachMenu by remember { mutableStateOf(false) }
@@ -1020,13 +1088,76 @@ private fun Composer(
             }
         }
     }
+    // The same three parts in both layouts, so the board's composer is the chat's, only shorter.
+    val field: @Composable (Modifier) -> Unit = { modifier ->
+        Box(modifier.heightIn(min = 28.dp, max = 220.dp), contentAlignment = Alignment.CenterStart) {
+            if (text.isEmpty()) Text(if (oneLine) "Message the main agent…" else "Message Claude…", style = Type.body.copy(color = Palette.faint))
+            BasicTextField(
+                state = textState,
+                textStyle = Type.body,
+                cursorBrush = SolidColor(Palette.accent),
+                // Images from the keyboard (Gboard's clipboard, stickers) and from a
+                // paste: without a receiver the keyboard says the app can't take them.
+                modifier = Modifier.fillMaxWidth().focusRequester(focus).contentReceiver(
+                    ReceiveContentListener { content ->
+                        if (!content.hasMediaType(MediaType.Image)) return@ReceiveContentListener content
+                        content.consume { item ->
+                            val uri = item.uri ?: return@consume false
+                            scope.launch {
+                                withContext(Dispatchers.IO) { encodeImage(context, uri, filesDir) }?.let { images += it }
+                                    ?: run { attachError = "Couldn't read that image" }
+                            }
+                            true
+                        }
+                    },
+                ),
+            )
+        }
+    }
+    val attach: @Composable () -> Unit = {
+        Box {
+            Box(
+                Modifier
+                    .size(36.dp)
+                    .border(1.dp, Palette.border, RoundedCornerShape(10.dp))
+                    .clickable { attachMenu = true },
+                contentAlignment = Alignment.Center,
+            ) { Text("+", style = Type.title) }
+            DropdownMenu(expanded = attachMenu, onDismissRequest = { attachMenu = false }) {
+                DropdownMenuItem(text = { Text("Photo") }, onClick = {
+                    attachMenu = false
+                    picker.launch(PickVisualMediaRequest(ActivityResultContracts.PickVisualMedia.ImageOnly))
+                })
+                DropdownMenuItem(text = { Text("File") }, onClick = {
+                    attachMenu = false
+                    attachError = null
+                    filePicker.launch(arrayOf("*/*"))
+                })
+            }
+        }
+    }
+    val send: @Composable (androidx.compose.ui.unit.Dp) -> Unit = { size ->
+        val canSend = text.isNotBlank() || images.isNotEmpty() || files.isNotEmpty()
+        Box(
+            Modifier
+                .size(size)
+                .background(if (canSend) Palette.accent else Palette.border, CircleShape)
+                .clickable(enabled = canSend) {
+                    onSend(text.trim(), images.toList(), files.toList())
+                    textState.clearText()
+                    images.clear()
+                    files.clear()
+                },
+            contentAlignment = Alignment.Center,
+        ) { Icon(Icons.Filled.ArrowUpward, contentDescription = "Send", tint = Color.White, modifier = Modifier.size(size * 0.54f)) }
+    }
     Column(
         Modifier
             .fillMaxWidth()
             .padding(10.dp)
             .border(1.5.dp, Palette.accent, RoundedCornerShape(16.dp))
             .background(Palette.surface, RoundedCornerShape(16.dp))
-            .padding(horizontal = 12.dp, vertical = 10.dp),
+            .padding(horizontal = if (oneLine) 8.dp else 12.dp, vertical = if (oneLine) 6.dp else 10.dp),
     ) {
         attachError?.let { Text(it, style = Type.tiny.copy(color = Palette.error), modifier = Modifier.padding(bottom = 4.dp)) }
         if (images.isNotEmpty() || files.isNotEmpty()) {
@@ -1056,103 +1187,58 @@ private fun Composer(
                 }
             }
         }
-        Box(Modifier.fillMaxWidth().heightIn(min = 28.dp, max = 220.dp)) {
-            if (text.isEmpty()) Text("Message Claude…", style = Type.body.copy(color = Palette.faint))
-            BasicTextField(
-                state = textState,
-                textStyle = Type.body,
-                cursorBrush = SolidColor(Palette.accent),
-                // Images from the keyboard (Gboard's clipboard, stickers) and from a
-                // paste: without a receiver the keyboard says the app can't take them.
-                modifier = Modifier.fillMaxWidth().contentReceiver(
-                    ReceiveContentListener { content ->
-                        if (!content.hasMediaType(MediaType.Image)) return@ReceiveContentListener content
-                        content.consume { item ->
-                            val uri = item.uri ?: return@consume false
-                            scope.launch {
-                                withContext(Dispatchers.IO) { encodeImage(context, uri, filesDir) }?.let { images += it }
-                                    ?: run { attachError = "Couldn't read that image" }
-                            }
-                            true
-                        }
-                    },
-                ),
-            )
-        }
-        Spacer(Modifier.size(8.dp))
-        Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-            Box {
+        if (oneLine) {
+            Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+                attach()
+                field(Modifier.weight(1f))
+                send(44.dp)
+            }
+        } else {
+            field(Modifier.fillMaxWidth())
+            Spacer(Modifier.size(8.dp))
+            Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                attach()
+                Text(
+                    pill,
+                    style = Type.small.copy(color = Palette.text),
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis,
+                    modifier = Modifier
+                        .widthIn(max = 150.dp)
+                        .border(1.dp, Palette.border, RoundedCornerShape(50))
+                        .clickable(enabled = session != null, onClick = onOptions)
+                        .padding(horizontal = 12.dp, vertical = 7.dp),
+                )
+                contextFill?.let { Box(Modifier.clickable(onClick = onCompact).padding(4.dp)) { ContextRing(it) } }
+                if (places.isNotEmpty()) PlacesChip(places)
+                // Everything after this sits at the right edge, as in the panel.
+                Spacer(Modifier.weight(1f))
+                if (agents.isNotEmpty()) AgentsChip(agents, onStopAgent)
+                // Permissions: the panel's shield, as an icon only. A tap moves
+                // ask -> bypass (orange) -> super bypass (red, with a bolt) -> ask.
+                val level = session?.let { me.jagajaga.persist.data.PermissionLevel.of(it) } ?: me.jagajaga.persist.data.PermissionLevel.Ask
+                val fill = when (level) {
+                    me.jagajaga.persist.data.PermissionLevel.Ask -> Palette.surface
+                    me.jagajaga.persist.data.PermissionLevel.Bypass -> Palette.warn
+                    me.jagajaga.persist.data.PermissionLevel.SuperBypass -> Palette.error
+                }
                 Box(
                     Modifier
-                        .size(36.dp)
-                        .border(1.dp, Palette.border, RoundedCornerShape(10.dp))
-                        .clickable { attachMenu = true },
+                        .size(40.dp)
+                        .background(fill, CircleShape)
+                        .border(1.dp, if (level == me.jagajaga.persist.data.PermissionLevel.Ask) Palette.border else fill, CircleShape)
+                        .clickable(enabled = session != null, onClick = onToggleBypass),
                     contentAlignment = Alignment.Center,
-                ) { Text("+", style = Type.title) }
-                DropdownMenu(expanded = attachMenu, onDismissRequest = { attachMenu = false }) {
-                    DropdownMenuItem(text = { Text("Photo") }, onClick = {
-                        attachMenu = false
-                        picker.launch(PickVisualMediaRequest(ActivityResultContracts.PickVisualMedia.ImageOnly))
-                    })
-                    DropdownMenuItem(text = { Text("File") }, onClick = {
-                        attachMenu = false
-                        attachError = null
-                        filePicker.launch(arrayOf("*/*"))
-                    })
+                ) {
+                    Icon(
+                        if (level == me.jagajaga.persist.data.PermissionLevel.SuperBypass) Icons.Filled.Bolt else Icons.Filled.Shield,
+                        contentDescription = "Permissions: ${level.label}",
+                        tint = if (level == me.jagajaga.persist.data.PermissionLevel.Ask) Palette.muted else Color.White,
+                        modifier = Modifier.size(20.dp),
+                    )
                 }
+                send(52.dp)
             }
-            Text(
-                pill,
-                style = Type.small.copy(color = Palette.text),
-                maxLines = 1,
-                overflow = TextOverflow.Ellipsis,
-                modifier = Modifier
-                    .widthIn(max = 150.dp)
-                    .border(1.dp, Palette.border, RoundedCornerShape(50))
-                    .clickable(enabled = session != null, onClick = onOptions)
-                    .padding(horizontal = 12.dp, vertical = 7.dp),
-            )
-            contextFill?.let { Box(Modifier.clickable(onClick = onCompact).padding(4.dp)) { ContextRing(it) } }
-            if (places.isNotEmpty()) PlacesChip(places)
-            // Everything after this sits at the right edge, as in the panel.
-            Spacer(Modifier.weight(1f))
-            if (agents.isNotEmpty()) AgentsChip(agents, onStopAgent)
-            // Permissions: the panel's shield, as an icon only. A tap moves
-            // ask -> bypass (orange) -> super bypass (red, with a bolt) -> ask.
-            val level = session?.let { me.jagajaga.persist.data.PermissionLevel.of(it) } ?: me.jagajaga.persist.data.PermissionLevel.Ask
-            val fill = when (level) {
-                me.jagajaga.persist.data.PermissionLevel.Ask -> Palette.surface
-                me.jagajaga.persist.data.PermissionLevel.Bypass -> Palette.warn
-                me.jagajaga.persist.data.PermissionLevel.SuperBypass -> Palette.error
-            }
-            Box(
-                Modifier
-                    .size(40.dp)
-                    .background(fill, CircleShape)
-                    .border(1.dp, if (level == me.jagajaga.persist.data.PermissionLevel.Ask) Palette.border else fill, CircleShape)
-                    .clickable(enabled = session != null, onClick = onToggleBypass),
-                contentAlignment = Alignment.Center,
-            ) {
-                Icon(
-                    if (level == me.jagajaga.persist.data.PermissionLevel.SuperBypass) Icons.Filled.Bolt else Icons.Filled.Shield,
-                    contentDescription = "Permissions: ${level.label}",
-                    tint = if (level == me.jagajaga.persist.data.PermissionLevel.Ask) Palette.muted else Color.White,
-                    modifier = Modifier.size(20.dp),
-                )
-            }
-            val canSend = text.isNotBlank() || images.isNotEmpty() || files.isNotEmpty()
-            Box(
-                Modifier
-                    .size(52.dp)
-                    .background(if (canSend) Palette.accent else Palette.border, CircleShape)
-                    .clickable(enabled = canSend) {
-                        onSend(text.trim(), images.toList(), files.toList())
-                        textState.clearText()
-                        images.clear()
-                        files.clear()
-                    },
-                contentAlignment = Alignment.Center,
-            ) { Icon(Icons.Filled.ArrowUpward, contentDescription = "Send", tint = Color.White, modifier = Modifier.size(28.dp)) }
         }
     }
 }

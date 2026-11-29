@@ -15,6 +15,7 @@ import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.runtime.snapshotFlow
 import androidx.compose.ui.Modifier
+import androidx.lifecycle.compose.LifecycleStartEffect
 import kotlinx.coroutines.launch
 import me.jagajaga.persist.data.Store
 import me.jagajaga.persist.ui.list.Tabs
@@ -58,9 +59,27 @@ fun ChatPager(store: Store, startId: String, onBack: () -> Unit, onMove: (String
         if (next == null) onBack() else current = next
     }
 
+    val tasksView by store.boards.tasksView.collectAsState()
+    // What "Ask about this" puts in the composer, until it has.
+    var ask by remember { mutableStateOf<String?>(null) }
+    // Where "Show in chat" went, until you go back to the latest.
+    var moments by remember { mutableStateOf<Map<String, Moment>>(emptyMap()) }
+    // The badge needs the board in either view, but only for the chat in view and only on screen.
+    LifecycleStartEffect(current) {
+        val follow = store.boards.follow(current)
+        onStopOrDispose { store.boards.unfollow(follow) }
+    }
+
     ChatFrame(
         store,
         current,
+        tasks = current in tasksView,
+        onView = { tasks ->
+            moments = moments - current
+            store.boards.showTasks(current, tasks)
+        },
+        ask = ask,
+        onAsked = { ask = null },
         onBack = onBack,
         strip = ids.mapNotNull { id -> sessions.firstOrNull { it.id == id } },
         onSelect = { id -> ids.indexOf(id).takeIf { it >= 0 }?.let { scope.launch { pager.animateScrollToPage(it) } } },
@@ -74,7 +93,22 @@ fun ChatPager(store: Store, startId: String, onBack: () -> Unit, onMove: (String
             beyondViewportPageCount = 0,
             modifier = Modifier.weight(1f).fillMaxWidth(),
         ) { page ->
-            ChatThread(store, ids[page], Modifier.fillMaxSize())
+            val id = ids[page]
+            val moment = moments[id]
+            when {
+                id in tasksView -> BoardScreen(
+                    store,
+                    id,
+                    onAsk = { ask = it },
+                    onShowInChat = { seq, at ->
+                        moments = moments + (id to Moment(seq, at))
+                        store.boards.showTasks(id, false)
+                    },
+                    Modifier.fillMaxSize(),
+                )
+                moment != null -> ChatMoment(store, id, moment, onLatest = { moments = moments - id }, Modifier.fillMaxSize())
+                else -> ChatThread(store, id, Modifier.fillMaxSize())
+            }
         }
     }
 }

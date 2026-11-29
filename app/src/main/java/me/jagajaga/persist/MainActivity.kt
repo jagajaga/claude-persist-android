@@ -94,7 +94,7 @@ class MainActivity : ComponentActivity() {
         val c = container
         // Only a fresh launch: an activity recreated (rotation, back from recents)
         // still carries the old notification's intent and would jump there again.
-        if (savedInstanceState == null) c.pendingOpen.value = intent?.getStringExtra(me.jagajaga.persist.notify.Notifications.EXTRA_CHAT)
+        if (savedInstanceState == null) openFrom(intent)
         me.jagajaga.persist.notify.Notifications.follow(this)
         me.jagajaga.persist.notify.Push.fetchToken(applicationContext) { c.pushToken(it) }
         setContent { PersistTheme { Root(c) } }
@@ -102,7 +102,14 @@ class MainActivity : ComponentActivity() {
 
     override fun onNewIntent(intent: android.content.Intent) {
         super.onNewIntent(intent)
-        intent.getStringExtra(me.jagajaga.persist.notify.Notifications.EXTRA_CHAT)?.let { container.pendingOpen.value = it }
+        openFrom(intent)
+    }
+
+    /** A tapped notification: its chat, on the side that shows what it was about. */
+    private fun openFrom(intent: android.content.Intent?) {
+        val id = intent?.getStringExtra(me.jagajaga.persist.notify.Notifications.EXTRA_CHAT) ?: return
+        container.store.boards.showTasks(id, intent.getBooleanExtra(me.jagajaga.persist.notify.Notifications.EXTRA_TASKS, false))
+        container.pendingOpen.value = id
     }
 
     override fun onStart() {
@@ -313,7 +320,11 @@ private fun MainTabs(c: Container, nav: NavHostController, banner: @Composable (
                         },
                     )
                 }
-                Tab.Feed -> FeedScreen(c.store, feed) { id -> nav.navigate("chat/$id") }
+                Tab.Feed -> FeedScreen(c.store, feed) { id ->
+                    // What was tapped is a message, so the chat and not its tasks.
+                    c.store.boards.showTasks(id, false)
+                    nav.navigate("chat/$id")
+                }
                 Tab.Files -> FilesScreen(c.store, startPath = homeGuess(c))
                 Tab.Server -> StatsScreen(c.store)
             }
