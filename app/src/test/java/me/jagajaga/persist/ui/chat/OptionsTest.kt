@@ -99,4 +99,16 @@ class OptionsTest {
             lines,
         )
     }
+
+    @Test
+    fun `a chat runs on its own account, or on the active one where every chat shares it`() {
+        val accounts = listOf(
+            me.jagajaga.persist.data.AccountInfo("default", null, active = true),
+            me.jagajaga.persist.data.AccountInfo("two", "/a/two"),
+        )
+        fun chat(account: String?, dir: String?) = me.jagajaga.persist.data.SessionInfo("s", "t", "/", account = account, accountDir = dir)
+        org.junit.Assert.assertEquals("two", Options.chatAccount(chat("two", "/a/two"), accounts)?.name)
+        org.junit.Assert.assertEquals("default", Options.chatAccount(chat("default", null), accounts)?.name)
+        org.junit.Assert.assertEquals("an older server", "default", Options.chatAccount(chat(null, null), accounts)?.name)
+    }
 }

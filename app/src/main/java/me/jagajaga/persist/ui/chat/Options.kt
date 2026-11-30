@@ -101,6 +101,14 @@ object Options {
             .takeIf { it.isNotEmpty() }?.joinToString(" · ")
 
     /** What an account row says when it cannot be used as it stands. */
+    /**
+     * The account a chat runs on. A server that keeps one per chat names it;
+     * an older one runs every chat on its active account.
+     */
+    fun chatAccount(session: me.jagajaga.persist.data.SessionInfo, accounts: List<AccountInfo>): AccountInfo? =
+        if (session.account != null) accounts.firstOrNull { it.configDir == session.accountDir && it.name == session.account } ?: accounts.firstOrNull { it.name == session.account }
+        else accounts.firstOrNull { it.active }
+
     fun accountLabel(account: AccountInfo): String = when {
         !account.signedIn -> "${account.name} — not signed in, tap to sign in"
         account.loginExpired -> "${account.name} — login expired, tap to sign in"

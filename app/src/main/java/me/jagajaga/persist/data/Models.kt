@@ -20,6 +20,10 @@ data class SessionInfo(
     val lastActivityAt: Long = 0,
     val eventCount: Int = 0,
     val busy: Boolean = false,
+    /** The account this chat runs on, by name; absent from servers where every chat shares one. */
+    val account: String? = null,
+    /** Its config dir; null for the default ~/.claude. */
+    val accountDir: String? = null,
     val retryAt: Long? = null,
 ) {
     /** The main agent is in a turn, which is what Stop stops. */

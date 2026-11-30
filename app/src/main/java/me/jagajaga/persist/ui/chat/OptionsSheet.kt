@@ -101,18 +101,21 @@ fun OptionsSheet(store: Store, session: SessionInfo, onDismiss: () -> Unit) {
                 }
             }
 
-            Section("Account")
+            // Each chat runs on an account of its own: a limit on one moves only the chats on it.
+            val perChat = session.account != null
+            Section(if (perChat) "Account for this chat" else "Account")
             val now = System.currentTimeMillis()
+            val mine = Options.chatAccount(session, accounts)
             for (account in accounts) {
                 Choice(
-                    Options.accountLabel(account),
-                    selected = account.active,
+                    Options.accountLabel(account) + if (perChat && account.active) " · default" else "",
+                    selected = account == mine,
                     note = Options.usage(account, now),
                     warn = !account.signedIn || account.loginExpired,
                 ) {
                     when {
                         !account.signedIn || account.loginExpired -> signInAgain = if (account.configDir == null) "default" else account.name
-                        !account.active -> switchTo = account
+                        account != mine || (perChat && !account.active) -> switchTo = account
                     }
                 }
             }
@@ -123,19 +126,41 @@ fun OptionsSheet(store: Store, session: SessionInfo, onDismiss: () -> Unit) {
 
     switchTo?.let { target ->
         val busy = sessions.count { it.working }
-        AlertDialog(
-            onDismissRequest = { switchTo = null },
-            title = { Text("Switch to ${target.name}?") },
-            text = {
-                Text(
-                    if (busy > 0) "Every chat moves to this account. $busy chat${if (busy == 1) " is" else "s are"} working and will stop mid-turn."
-                    else "Every chat moves to this account.",
-                    style = Type.body,
-                )
-            },
-            confirmButton = { TextButton(onClick = { act { store.setAccount(target.configDir) }; switchTo = null }) { Text("Switch") } },
-            dismissButton = { TextButton(onClick = { switchTo = null }) { Text("Cancel") } },
-        )
+        val everyChat = if (busy > 0) "Every chat moves to it, and becomes the default for new chats. $busy chat${if (busy == 1) " is" else "s are"} working and will stop mid-turn."
+        else "Every chat moves to it, and it becomes the default for new chats."
+        if (session.account == null) {
+            // A server where every chat shares one account.
+            AlertDialog(
+                onDismissRequest = { switchTo = null },
+                title = { Text("Switch to ${target.name}?") },
+                text = { Text(everyChat, style = Type.body) },
+                confirmButton = { TextButton(onClick = { act { store.setAccount(target.configDir) }; switchTo = null }) { Text("Switch") } },
+                dismissButton = { TextButton(onClick = { switchTo = null }) { Text("Cancel") } },
+            )
+        } else {
+            AlertDialog(
+                onDismissRequest = { switchTo = null },
+                title = { Text("Use ${target.name}") },
+                text = {
+                    Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                        Text(
+                            if (session.working) "This chat goes on with ${target.name}. What it is doing now carries on there." else "This chat goes on with ${target.name}. Other chats stay where they are.",
+                            style = Type.body,
+                        )
+                        Text("Or for every chat: $everyChat", style = Type.small)
+                    }
+                },
+                confirmButton = {
+                    Row {
+                        TextButton(onClick = { act { store.setAccount(target.configDir) }; switchTo = null }) { Text("Every chat") }
+                        if (target != Options.chatAccount(session, accounts)) {
+                            TextButton(onClick = { act { store.setSessionAccount(session.id, target.configDir) }; switchTo = null }) { Text("This chat") }
+                        }
+                    }
+                },
+                dismissButton = { TextButton(onClick = { switchTo = null }) { Text("Cancel") } },
+            )
+        }
     }
 
     if (signingIn) SignInDialog(store, onDone = { signingIn = false })

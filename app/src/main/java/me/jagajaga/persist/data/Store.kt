@@ -660,6 +660,12 @@ class Store(
         return next
     }
 
+    /** Move one chat to an account; every other chat stays where it is. */
+    suspend fun setSessionAccount(sessionId: String, configDir: String?) {
+        gw.request("setSessionAccount", mapOf("sessionId" to JsonPrimitive(sessionId), "configDir" to (configDir?.let { JsonPrimitive(it) } ?: JsonNull)))
+        refreshSessions()
+    }
+
     suspend fun setAccount(configDir: String?) {
         val result = gw.request("setAccount", mapOf("configDir" to (configDir?.let { JsonPrimitive(it) } ?: JsonNull)))
         result?.let { _accounts.value = json.decodeFromJsonElement(ListSerializer(AccountInfo.serializer()), it) }
