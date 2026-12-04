@@ -154,7 +154,7 @@ class Store(
                 val type = typeOf(event)
                 if (type == "assistant_text") deltaFor(sessionId).value = ""
                 // The finished block, an answer, a tool call or the end of the turn: live thinking is over.
-                if (type in THINKING_ENDS && !isFromAgent(event)) thinkingFor(sessionId).value = ""
+                if (type in LiveText.THINKING_ENDS && !LiveText.isFromAgent(event)) thinkingFor(sessionId).value = ""
                 if (type == "user_message") {
                     // The server has it: whatever the outbox still holds for it is done.
                     clientIdOf(event)?.let { confirmSent(it) }
@@ -272,6 +272,9 @@ class Store(
         ) ?: return
         val reply = json.decodeFromJsonElement(AttachResult.serializer(), result)
         if (log.applyReplay(reply.events, skippedSome = reply.hasEarlier)) publish(sessionId)
+        // What finished while the link was down arrives here, not live: end the half-typed copies too.
+        if (LiveText.typingEndedBy(reply.events)) deltaFor(sessionId).value = ""
+        if (LiveText.thinkingEndedBy(reply.events)) thinkingFor(sessionId).value = ""
         if (sessionId in open) attached.add(sessionId)
         reply.info?.let { info ->
             _sessions.value = _sessions.value.map { if (it.id == info.id) info else it }
@@ -828,9 +831,6 @@ class Store(
     private fun thinkingFor(sessionId: String): MutableStateFlow<String> =
         thinkingFlows.getOrPut(sessionId) { MutableStateFlow("") }
 
-    private fun isFromAgent(event: JsonObject): Boolean =
-        ((event["event"] as? JsonObject)?.get("agent") as? JsonPrimitive)?.contentOrNull != null
-
     private fun publish(sessionId: String) {
         val log = logFor(sessionId)
         // Everything scrolled back through stays on screen; only the copy on
@@ -882,7 +882,6 @@ class Store(
         private const val HTTP_CHUNK = 4 * 1024 * 1024
         private const val SAVE_DEBOUNCE_MS = 400L
         /** After these, Claude is no longer thinking: the live thinking line goes. */
-        val THINKING_ENDS = setOf("thinking", "assistant_text", "tool_use", "result", "status")
 
         val FEED_TYPES = setOf(
             "user_message", "assistant_text", "tool_use", "tool_result",
