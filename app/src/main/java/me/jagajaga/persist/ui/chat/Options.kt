@@ -13,7 +13,7 @@ object Options {
         "seven_day" to "7d",
         "seven_day_opus" to "7d opus",
         "seven_day_sonnet" to "7d sonnet",
-        "seven_day_overage_included" to "7d overage",
+        "seven_day_overage_included" to "7d Fable",
         "overage" to "overage",
     )
 

@@ -84,6 +84,7 @@ class OptionsTest {
                     "seven_day" to me.jagajaga.persist.data.RateWindow(33.4, resetsAt = java.time.Instant.parse("2026-11-26T10:59:00Z").toEpochMilli()),
                     "seven_day_opus" to me.jagajaga.persist.data.RateWindow(80.0, resetsAt = java.time.Instant.parse("2026-11-28T19:00:00Z").toEpochMilli()),
                     "seven_day_sonnet" to me.jagajaga.persist.data.RateWindow(10.0, resetsAt = now - 1),
+                    "seven_day_overage_included" to me.jagajaga.persist.data.RateWindow(5.4, resetsAt = java.time.Instant.parse("2026-11-26T11:00:00Z").toEpochMilli()),
                 ),
                 at = now,
             ),
@@ -95,6 +96,8 @@ class OptionsTest {
                 Options.LimitLine("7d", 33, "resets tomorrow 10:59", false),
                 Options.LimitLine("7d opus", 80, "resets Sat 28 Nov, 19:00", false),
                 Options.LimitLine("7d sonnet", 10, null, false),
+                // Claude Code's "Fable limit": named for the model, not "overage".
+                Options.LimitLine("7d Fable", 5, "resets tomorrow 11:00", false),
             ),
             lines,
         )
