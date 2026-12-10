@@ -233,8 +233,13 @@ class EnginesTest {
 
     @Test
     fun `a Google account row names its login and reads its quota, with age when not in use`() {
-        assertEquals("work (two@example.com)", Engines.geminiAccountLabel(work))
-        assertEquals("work (two@example.com) — not signed in, tap to sign in", Engines.geminiAccountLabel(work.copy(signedIn = false)))
+        assertEquals("work", Engines.geminiAccountLabel(work))
+        assertEquals("work — not signed in, tap to sign in", Engines.geminiAccountLabel(work.copy(signedIn = false)))
+        assertEquals("two@example.com", Engines.geminiAccountEmail(work))
+        assertNull(Engines.geminiAccountEmail(work.copy(email = "work")))
+        assertNull(Engines.geminiAccountEmail(work.copy(email = " ")))
+        assertTrue(Engines.geminiAccountExhausted(work))
+        assertFalse(Engines.geminiAccountExhausted(one))
         assertEquals("7d 80% left", Engines.geminiAccountUsage(one, now))
         assertEquals("5h 0% left · ${Options.age(work.lastUsage!!.at, now)}", Engines.geminiAccountUsage(work, now))
         assertNull(Engines.geminiAccountUsage(work.copy(lastUsage = null), now))

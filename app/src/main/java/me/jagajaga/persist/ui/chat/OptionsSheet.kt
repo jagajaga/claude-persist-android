@@ -131,7 +131,7 @@ fun OptionsSheet(store: Store, session: SessionInfo, onDismiss: () -> Unit) {
             }
 
             // Each chat runs on an account of its own: a limit on one moves only the chats on it.
-            // A Gemini chat runs on the server's one Google sign-in, shown in Settings.
+            // A Gemini chat runs on a Google account of its own the same way (below).
             if (shown.account) {
                 val perChat = session.account != null
                 Section(if (perChat) "Account for this chat" else "Account")
@@ -139,7 +139,7 @@ fun OptionsSheet(store: Store, session: SessionInfo, onDismiss: () -> Unit) {
                 val mine = Options.chatAccount(session, accounts)
                 for (account in accounts) {
                     Choice(
-                        Options.accountLabel(account) + if (perChat && account.active) " · default" else "",
+                        Options.accountLabel(account) + Options.defaultMark(account.name, account.active, perChat),
                         selected = account == mine,
                         note = Options.usage(account, now),
                         warn = !account.signedIn || account.loginExpired,
@@ -162,10 +162,12 @@ fun OptionsSheet(store: Store, session: SessionInfo, onDismiss: () -> Unit) {
                 for (account in geminiAccounts) {
                     val dead = !account.signedIn || account.loginExpired
                     Choice(
-                        Engines.geminiAccountLabel(account) + if (perChat && account.active) " · default" else "",
+                        Engines.geminiAccountLabel(account) + Options.defaultMark(account.name, account.active, perChat),
                         selected = account == mine,
+                        detail = Engines.geminiAccountEmail(account),
                         note = Engines.geminiAccountUsage(account, now),
                         warn = dead,
+                        noteError = Engines.geminiAccountExhausted(account),
                     ) {
                         when {
                             dead -> signInGeminiAgain = if (account.configDir == null) "default" else account.name
@@ -485,7 +487,16 @@ private fun Section(title: String) {
 }
 
 @Composable
-private fun Choice(label: String, selected: Boolean, note: String? = null, warn: Boolean = false, noteError: Boolean = false, onClick: () -> Unit) {
+private fun Choice(
+    label: String,
+    selected: Boolean,
+    note: String? = null,
+    warn: Boolean = false,
+    noteError: Boolean = false,
+    /** A second line under the label (an account's email): one line, cut short with "…" rather than wrapped. */
+    detail: String? = null,
+    onClick: () -> Unit,
+) {
     // The label keeps most of the row: a long note wraps within its own share
     // instead of squeezing the label to a letter a line (or to nothing).
     BoxWithConstraints(Modifier.fillMaxWidth()) {
@@ -499,7 +510,14 @@ private fun Choice(label: String, selected: Boolean, note: String? = null, warn:
             verticalAlignment = Alignment.CenterVertically,
         ) {
             Text(if (selected) "✓" else "", style = Type.body.copy(color = Palette.accent), modifier = Modifier.width(22.dp))
-            Text(label, style = Type.body.copy(color = if (warn) Palette.warn else Palette.text), modifier = Modifier.weight(1f))
+            if (detail == null) {
+                Text(label, style = Type.body.copy(color = if (warn) Palette.warn else Palette.text), modifier = Modifier.weight(1f))
+            } else {
+                Column(Modifier.weight(1f)) {
+                    Text(label, style = Type.body.copy(color = if (warn) Palette.warn else Palette.text))
+                    Text(detail, style = Type.small.copy(color = Palette.muted), maxLines = 1, overflow = androidx.compose.ui.text.style.TextOverflow.Ellipsis)
+                }
+            }
             note?.let {
                 Spacer(Modifier.width(12.dp))
                 Text(

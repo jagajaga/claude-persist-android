@@ -59,6 +59,14 @@ class OptionsTest {
     }
 
     @Test
+    fun `the default mark shows only in a chat's own list, and not after an account already named default`() {
+        assertEquals(" · default", Options.defaultMark("work", active = true, perChat = true))
+        assertEquals("", Options.defaultMark("default", active = true, perChat = true))
+        assertEquals("", Options.defaultMark("work", active = false, perChat = true))
+        assertEquals("", Options.defaultMark("work", active = true, perChat = false))
+    }
+
+    @Test
     fun `the usage line lists every window that has a reading, in order`() {
         val windows = mapOf("seven_day" to RateWindow(21.2), "five_hour" to RateWindow(42.6), "overage" to RateWindow(null))
         assertEquals("5h 43% · 7d 21%", Options.usageLine(windows))

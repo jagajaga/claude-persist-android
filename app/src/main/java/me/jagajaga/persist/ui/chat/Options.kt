@@ -109,6 +109,13 @@ object Options {
         if (session.account != null) accounts.firstOrNull { it.configDir == session.accountDir && it.name == session.account } ?: accounts.firstOrNull { it.name == session.account }
         else accounts.firstOrNull { it.active }
 
+    /**
+     * " · default" after the server's default account in a chat's own list.
+     * Not after the account named "default": "default · default" says it twice.
+     */
+    fun defaultMark(name: String, active: Boolean, perChat: Boolean): String =
+        if (perChat && active && name != "default") " · default" else ""
+
     fun accountLabel(account: AccountInfo): String = when {
         !account.signedIn -> "${account.name} — not signed in, tap to sign in"
         account.loginExpired -> "${account.name} — login expired, tap to sign in"

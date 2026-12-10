@@ -190,15 +190,23 @@ object Engines {
             accounts.firstOrNull { it.active }
         }
 
-    /** Display label for a Gemini account row in Settings and OptionsSheet. */
-    fun geminiAccountLabel(account: GeminiAccountInfo): String {
-        val base = if (!account.email.isNullOrBlank() && account.email != account.name) "${account.name} (${account.email})" else account.name
-        return when {
-            !account.signedIn -> "$base — not signed in, tap to sign in"
-            account.loginExpired -> "$base — login expired, tap to sign in"
-            else -> base
-        }
+    /**
+     * A Gemini account row's name, and what is wrong with its login if
+     * anything. The email goes on a line of its own ([geminiAccountEmail]),
+     * so a long one is cut short there instead of breaking mid-word.
+     */
+    fun geminiAccountLabel(account: GeminiAccountInfo): String = when {
+        !account.signedIn -> "${account.name} — not signed in, tap to sign in"
+        account.loginExpired -> "${account.name} — login expired, tap to sign in"
+        else -> account.name
     }
+
+    /** The Google login under a Gemini account's name; null when there is none, or it is the name. */
+    fun geminiAccountEmail(account: GeminiAccountInfo): String? =
+        account.email?.takeIf { it.isNotBlank() && it != account.name }
+
+    /** The account's tightest quota has nothing left: its note is shown in the error colour, as in Settings. */
+    fun geminiAccountExhausted(account: GeminiAccountInfo): Boolean = exhausted(account.lastUsage?.quotas.orEmpty())
 
     /** Tightest quota note beside a Gemini account, carrying reading age when inactive. */
     fun geminiAccountUsage(account: GeminiAccountInfo, now: Long): String? {

@@ -465,7 +465,7 @@ private fun AccountsSection(c: Container) {
             val dead = !a.signedIn || a.loginExpired
             Row(verticalAlignment = Alignment.CenterVertically) {
                 Column(Modifier.weight(1f)) {
-                    Text(a.name + if (a.active) "  · in use" else "", style = Type.body)
+                    Text(a.name + if (a.active) " · in use" else "", style = Type.body)
                     a.email?.let { Text(it, style = Type.small.copy(color = Palette.muted), maxLines = 1, overflow = androidx.compose.ui.text.style.TextOverflow.Ellipsis) }
                     // Its limits: each window's use and when it resets; a used-up one in red.
                     for (line in me.jagajaga.persist.ui.chat.Options.limitLines(a, System.currentTimeMillis())) {
@@ -519,7 +519,7 @@ private fun GeminiSection(c: Container) {
                     val dead = !a.signedIn || a.loginExpired
                     Row(verticalAlignment = Alignment.CenterVertically) {
                         Column(Modifier.weight(1f)) {
-                            Text(a.name + if (a.active) "  · in use" else "", style = Type.body)
+                            Text(a.name + if (a.active) " · in use" else "", style = Type.body)
                             a.email?.let { Text(it, style = Type.small.copy(color = Palette.muted), maxLines = 1, overflow = androidx.compose.ui.text.style.TextOverflow.Ellipsis) }
                             for (line in Engines.quotaLines(a, now)) {
                                 Text(line.text, style = Type.tiny.copy(color = if (line.empty) Palette.error else Palette.muted))
