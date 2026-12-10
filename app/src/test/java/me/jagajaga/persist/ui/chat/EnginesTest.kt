@@ -128,4 +128,16 @@ class EnginesTest {
         assertEquals("Message the main agent…", Engines.placeholder(chat("gemini"), replying = false, oneLine = true))
     }
 
+    @Test
+    fun `a chat row names a Gemini model by its name, and by its id only when the list is missing`() {
+        val models = listOf(EngineModel("gemini-4-neon-high", "Gemini 4 Neon (High)"))
+        val gem = chat("gemini").copy(model = "gemini-4-neon-high")
+        assertEquals("Gemini 4 Neon (High)", Engines.listModel(gem, models))
+        assertEquals("gemini-4-neon-high", Engines.listModel(gem, emptyList()))
+        assertEquals("Gemini 4 Neon (High)", Engines.listModel(chat("gemini").copy(activeModel = "gemini-4-neon-high"), models))
+        // Claude's rows are as they were.
+        assertEquals("opus", Engines.listModel(chat("claude").copy(model = "opus"), models))
+        assertNull(Engines.listModel(chat("gemini"), models))
+    }
+
 }

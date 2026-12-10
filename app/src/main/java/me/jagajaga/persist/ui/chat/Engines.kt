@@ -40,6 +40,15 @@ object Engines {
         else -> "Message Claude…"
     }
 
+    /**
+     * The model a chat row names: a Gemini chat's by the name Antigravity
+     * gives it, Claude's as it always was. The raw id only when the list is
+     * not there (yet, or at all).
+     */
+    fun listModel(session: SessionInfo, geminiModels: List<EngineModel>): String? {
+        val raw = session.activeModel ?: session.model ?: return null
+        return if (isGemini(session)) geminiModels.firstOrNull { it.value == raw }?.displayName ?: raw else raw
+    }
 
     /** Which parts of the options sheet show for this chat. */
     data class Sections(val engine: Boolean, val effort: Boolean, val account: Boolean)

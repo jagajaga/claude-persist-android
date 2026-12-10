@@ -128,6 +128,8 @@ class Store(
         // A new connection carries no attachments until each chat re-attaches.
         attached.clear()
         runCatching { refreshSessions() }
+        // Gemini's status and, when signed in, its models: chats and pills name them.
+        runCatching { refreshGemini() }
         runCatching { _usage.value = json.decodeFromJsonElement(UsageSnapshot.serializer(), gw.request("listRateLimits")!!) }
         for (id in open.ids()) runCatching { attach(id) }
         runCatching { boards.onConnected() }
@@ -635,7 +637,8 @@ class Store(
     private val _gemini = MutableStateFlow<GeminiStatus?>(null)
     /** Antigravity on the server; null until known, and on a server without Gemini. */
     val gemini: StateFlow<GeminiStatus?> = _gemini
-    private val _geminiModels = MutableStateFlow<List<EngineModel>>(emptyList())
+    /** Kept on disk, so a Gemini chat's model is named from the first frame, before the server answers. */
+    private val _geminiModels = MutableStateFlow(readCached(GEMINI_MODELS_FILE, ListSerializer(EngineModel.serializer())) ?: emptyList())
     val geminiModels: StateFlow<List<EngineModel>> = _geminiModels
 
     /**
@@ -656,7 +659,9 @@ class Store(
             return
         }
         if (_gemini.value?.signedIn == true) runCatching {
-            _geminiModels.value = json.decodeFromJsonElement(ListSerializer(EngineModel.serializer()), gw.request("listGeminiModels", waitForConnectionMs = 5_000)!!)
+            val models = json.decodeFromJsonElement(ListSerializer(EngineModel.serializer()), gw.request("listGeminiModels", waitForConnectionMs = 5_000)!!)
+            _geminiModels.value = models
+            save(GEMINI_MODELS_FILE, ListSerializer(EngineModel.serializer()), models)
         }
     }
 
@@ -927,6 +932,7 @@ class Store(
     companion object {
         private const val SESSIONS_FILE = "sessions.json"
         private const val FEED_FILE = "feed.json"
+        private const val GEMINI_MODELS_FILE = "gemini-models.json"
         private const val REPLAY_LIMIT = 300
         private const val CACHE_KEEP = 500
         private const val FEED_KEEP = 600

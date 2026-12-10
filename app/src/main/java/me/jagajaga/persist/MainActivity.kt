@@ -296,9 +296,11 @@ private fun MainTabs(c: Container, nav: NavHostController, banner: @Composable (
                 Tab.Chats -> {
                     val viewed by c.store.viewed.collectAsState()
                     val usage by c.store.usage.collectAsState()
+                    val geminiModels by c.store.geminiModels.collectAsState()
                     val scope = rememberCoroutineScope()
                     ChatListScreen(
                         sessions,
+                        geminiModels = geminiModels,
                         onOpen = { nav.navigate("chat/${it.id}") },
                         onNew = { nav.navigate("new") },
                         viewed = viewed,
