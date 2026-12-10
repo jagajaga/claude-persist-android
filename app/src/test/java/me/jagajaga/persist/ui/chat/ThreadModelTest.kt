@@ -236,4 +236,65 @@ class ThreadModelTest {
         assertEquals(listOf("gemini", "gemini", null), items.map { (it as ThreadItem.Notice).continueOn })
         assertEquals(null, (items[0] as ThreadItem.Notice).signIn)
     }
+
+    private val utc = java.time.ZoneId.of("UTC")
+    private val now = java.time.Instant.parse("2026-12-10T02:00:00Z").toEpochMilli()
+
+    @Test
+    fun `a wait the chat moved away from is no longer red, offers nothing, and says so`() {
+        val items = ThreadModel.build(
+            listOf(
+                ev("""{"type":"status","status":"error","detail":"Rate limit reached on every account. \"restart and continue\" will be sent automatically at 2026-12-10T04:43:36.985Z","action":"gemini"}"""),
+                ev("""{"type":"status","status":"idle","detail":"Now on Gemini."}"""),
+            ),
+            emptyList(), now, utc,
+        ).map { it as ThreadItem.Notice }
+        assertEquals(false, items[0].error)
+        assertEquals(null, items[0].continueOn)
+        assertTrue(items[0].text, items[0].text.endsWith(" — not waited for: the chat moved to Gemini."))
+        assertEquals("Now on Gemini.", items[1].text)
+    }
+
+    @Test
+    fun `a Gemini quota wait is over once the chat is back on Claude, a plain wait without an offer too`() {
+        val items = ThreadModel.build(
+            listOf(
+                ev("""{"type":"status","status":"error","detail":"Gemini's quota is used up. Waiting until Thu 06:00, then continuing automatically.","action":"claude"}"""),
+                ev("""{"type":"status","status":"error","detail":"Rate limit reached. \"restart and continue\" will be sent automatically at 2026-12-10T04:43:36.985Z"}"""),
+                ev("""{"type":"status","status":"idle","detail":"Back on Claude."}"""),
+            ),
+            emptyList(), now, utc,
+        ).map { it as ThreadItem.Notice }
+        assertTrue(items[0].text.endsWith("the chat moved to Claude."))
+        assertEquals(false, items[1].error)
+        assertTrue(items[1].text.endsWith("the chat moved to Claude."))
+    }
+
+    @Test
+    fun `a wait after the move, and notices that promise nothing, are left as they are`() {
+        val items = ThreadModel.build(
+            listOf(
+                ev("""{"type":"status","status":"error","detail":"Not signed in","action":"signin"}"""),
+                ev("""{"type":"status","status":"idle","detail":"Now on Gemini."}"""),
+                ev("""{"type":"status","status":"error","detail":"Gemini's quota is used up. Waiting until Thu 06:00, then continuing automatically.","action":"claude"}"""),
+            ),
+            emptyList(), now, utc,
+        ).map { it as ThreadItem.Notice }
+        assertEquals("Not signed in", items[0].text)
+        assertEquals(true, items[0].error)
+        assertEquals(true, items[2].error)
+        assertEquals("claude", items[2].continueOn)
+    }
+
+    @Test
+    fun `instants in a notice read as the phone's clock, the way resets do`() {
+        assertEquals("sent at today 04:43 — fine", ThreadModel.localTimes("sent at 2026-12-10T04:43:36.985Z — fine", now, utc))
+        assertEquals("tomorrow 11:00", ThreadModel.localTimes("2026-12-11T11:00:00Z", now, utc))
+        assertEquals("Thu 28 Nov, 19:59", ThreadModel.localTimes("2024-11-28T19:59:00Z", now, utc))
+        assertEquals("no time here", ThreadModel.localTimes("no time here", now, utc))
+        val zoned = ThreadModel.localTimes("at 2026-12-10T04:43:36Z", now, java.time.ZoneId.of("Europe/Berlin"))
+        assertEquals("at today 05:43", zoned)
+        val built = ThreadModel.build(listOf(ev("""{"type":"status","status":"error","detail":"retry at 2026-12-10T04:43:36.985Z"}""")), emptyList(), now, utc)
+        assertEquals("retry at today 04:43", (built.single() as ThreadItem.Notice).text)
+    }
 }

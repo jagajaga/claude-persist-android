@@ -151,7 +151,36 @@ object ThreadModel {
         return if (last < 0) items else items.filterIndexed { i, it -> it !is ThreadItem.Thinking || i == last }
     }
 
-    fun build(events: List<JsonObject>, outgoing: List<OutgoingMessage>): List<ThreadItem> {
+    /** An instant as the server writes it into a notice: 2026-12-10T04:36:34.422Z. */
+    private val ISO_INSTANT = Regex("""\b\d{4}-\d{2}-\d{2}T\d{2}:\d{2}(?::\d{2}(?:\.\d+)?)?Z\b""")
+
+    /** Every instant in [text] as the phone's own clock reads it ("today 04:36"), as resets are shown. */
+    fun localTimes(text: String, now: Long, zone: java.time.ZoneId): String =
+        ISO_INSTANT.replace(text) { m ->
+            runCatching { Options.resetTime(java.time.Instant.parse(m.value).toEpochMilli(), now, zone) }.getOrDefault(m.value)
+        }
+
+    /** The line a chat gets when it moves to another engine: "Now on Gemini." / "Back on Claude.". */
+    private val MOVED = Regex("""^(?:Now|Back) on (\w+)\.$""")
+
+    /** A notice that promises to carry on by itself once a limit lifts. */
+    private val WAITS = Regex("""will be sent automatically|continuing automatically""", RegexOption.IGNORE_CASE)
+
+    private fun waits(notice: ThreadItem.Notice): Boolean = notice.error && (notice.continueOn != null || WAITS.containsMatchIn(notice.text))
+
+    /**
+     * A wait the chat did not sit out: it moved to [engine] instead. No longer
+     * red, no longer offering the move, and saying why it never happened.
+     */
+    fun superseded(notice: ThreadItem.Notice, engine: String): ThreadItem.Notice =
+        notice.copy(text = "${notice.text} — not waited for: the chat moved to $engine.", error = false, continueOn = null)
+
+    fun build(
+        events: List<JsonObject>,
+        outgoing: List<OutgoingMessage>,
+        now: Long = System.currentTimeMillis(),
+        zone: java.time.ZoneId = java.time.ZoneId.systemDefault(),
+    ): List<ThreadItem> {
         val items = mutableListOf<ThreadItem>()
         val toolIndex = HashMap<String, Int>()
         val permissionIndex = HashMap<String, Int>()
@@ -238,7 +267,14 @@ object ThreadModel {
                 }
                 "status" -> {
                     val status = event.str("status")
-                    val detail = event.str("detail")
+                    val detail = event.str("detail")?.let { localTimes(it, now, zone) }
+                    // Moved to the other engine: every wait before this one is over.
+                    detail?.let { MOVED.matchEntire(it.trim()) }?.let { moved ->
+                        for (i in items.indices) {
+                            val earlier = items[i] as? ThreadItem.Notice ?: continue
+                            if (waits(earlier)) items[i] = superseded(earlier, moved.groupValues[1])
+                        }
+                    }
                     val action = event.str("action")
                     val signIn = if (action == "signin") event.str("account") ?: "default" else null
                     val continueOn = action?.takeIf { it == "gemini" || it == "claude" }
