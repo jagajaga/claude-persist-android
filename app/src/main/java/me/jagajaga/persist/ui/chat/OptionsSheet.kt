@@ -39,6 +39,7 @@ import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
 import kotlinx.coroutines.launch
 import me.jagajaga.persist.data.AccountInfo
+import me.jagajaga.persist.data.GeminiAccountInfo
 import me.jagajaga.persist.data.SessionInfo
 import me.jagajaga.persist.data.Store
 import me.jagajaga.persist.ui.Palette
@@ -57,12 +58,16 @@ fun OptionsSheet(store: Store, session: SessionInfo, onDismiss: () -> Unit) {
     val sessions by store.sessions.collectAsState()
     val gemini by store.gemini.collectAsState()
     val geminiModels by store.geminiModels.collectAsState()
+    val geminiAccounts by store.geminiAccounts.collectAsState()
     val scope = rememberCoroutineScope()
     var error by remember { mutableStateOf<String?>(null) }
     var switchTo by remember { mutableStateOf<AccountInfo?>(null) }
+    var switchGeminiTo by remember { mutableStateOf<GeminiAccountInfo?>(null) }
     var signingIn by remember { mutableStateOf(false) }
+    var signingInGemini by remember { mutableStateOf(false) }
     // An account whose login failed or lapsed: tapping it signs it in again rather than switching to a dead login.
     var signInAgain by remember { mutableStateOf<String?>(null) }
+    var signInGeminiAgain by remember { mutableStateOf<String?>(null) }
     LaunchedEffect(Unit) { store.refreshOptions() }
 
     fun act(block: suspend () -> Unit) {
@@ -75,12 +80,12 @@ fun OptionsSheet(store: Store, session: SessionInfo, onDismiss: () -> Unit) {
         ) {
             error?.let { Text(it, style = Type.small.copy(color = Palette.error), modifier = Modifier.padding(horizontal = 20.dp)) }
 
-            val shown = Engines.sections(session, gemini, geminiModels)
+            val shown = Engines.sections(session, gemini, geminiModels, geminiAccounts)
             val onGemini = Engines.isGemini(session)
             if (shown.engine) {
                 // Which runs this chat's turns; the one taking over is told what happened meanwhile.
                 Section("Engine")
-                for (choice in Engines.engineChoices(gemini)) {
+                for (choice in Engines.engineChoices(gemini, geminiAccounts, session)) {
                     val current = if (onGemini) Engines.GEMINI else Engines.CLAUDE
                     Choice(choice.label, selected = choice.value == current, note = choice.note, warn = choice.warn, noteError = choice.empty) {
                         if (choice.value != current && !choice.warn) act { store.setSessionEngine(session.id, choice.value) }
@@ -148,50 +153,146 @@ fun OptionsSheet(store: Store, session: SessionInfo, onDismiss: () -> Unit) {
                 val signedInAlready = accounts.any { it.signedIn }
                 Choice(if (signedInAlready) "Log in to another account…" else "Sign in to Claude…", selected = false) { signingIn = true }
             }
+
+            if (shown.geminiAccount) {
+                val perChat = session.geminiAccount != null
+                Section(if (perChat) "Account for this chat" else "Account")
+                val now = System.currentTimeMillis()
+                val mine = Engines.chatGeminiAccount(session, geminiAccounts)
+                for (account in geminiAccounts) {
+                    val dead = !account.signedIn || account.loginExpired
+                    Choice(
+                        Engines.geminiAccountLabel(account) + if (perChat && account.active) " · default" else "",
+                        selected = account == mine,
+                        note = Engines.geminiAccountUsage(account, now),
+                        warn = dead,
+                    ) {
+                        when {
+                            dead -> signInGeminiAgain = if (account.configDir == null) "default" else account.name
+                            account != mine || (perChat && !account.active) -> switchGeminiTo = account
+                        }
+                    }
+                }
+                val signedInAlready = geminiAccounts.any { it.signedIn }
+                Choice(if (signedInAlready) "Log in to another Google account…" else "Sign in to Gemini…", selected = false) { signingInGemini = true }
+            }
         }
     }
 
     switchTo?.let { target ->
-        val busy = sessions.count { it.working }
-        val everyChat = if (busy > 0) "Every chat moves to it, and becomes the default for new chats. $busy chat${if (busy == 1) " is" else "s are"} working and will stop mid-turn."
-        else "Every chat moves to it, and it becomes the default for new chats."
-        if (session.account == null) {
-            // A server where every chat shares one account.
-            AlertDialog(
-                onDismissRequest = { switchTo = null },
-                title = { Text("Switch to ${target.name}?") },
-                text = { Text(everyChat, style = Type.body) },
-                confirmButton = { TextButton(onClick = { act { store.setAccount(target.configDir) }; switchTo = null }) { Text("Switch") } },
-                dismissButton = { TextButton(onClick = { switchTo = null }) { Text("Cancel") } },
-            )
-        } else {
-            AlertDialog(
-                onDismissRequest = { switchTo = null },
-                title = { Text("Use ${target.name}") },
-                text = {
-                    Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                        Text(
-                            if (session.working) "This chat goes on with ${target.name}. What it is doing now carries on there." else "This chat goes on with ${target.name}. Other chats stay where they are.",
-                            style = Type.body,
-                        )
-                        Text("Or for every chat: $everyChat", style = Type.small)
-                    }
-                },
-                confirmButton = {
-                    Row {
-                        TextButton(onClick = { act { store.setAccount(target.configDir) }; switchTo = null }) { Text("Every chat") }
-                        if (target != Options.chatAccount(session, accounts)) {
-                            TextButton(onClick = { act { store.setSessionAccount(session.id, target.configDir) }; switchTo = null }) { Text("This chat") }
-                        }
-                    }
-                },
-                dismissButton = { TextButton(onClick = { switchTo = null }) { Text("Cancel") } },
-            )
-        }
+        AccountSwitchDialog(
+            targetName = target.name,
+            perChat = session.account != null,
+            isCurrentChatAccount = target == Options.chatAccount(session, accounts),
+            sessionWorking = session.working,
+            busyCount = sessions.count { it.working && !Engines.isGemini(it) },
+            onSwitchAll = { act { store.setAccount(target.configDir) }; switchTo = null },
+            onSwitchThisChat = { act { store.setSessionAccount(session.id, target.configDir) }; switchTo = null },
+            onDismiss = { switchTo = null },
+        )
+    }
+
+    switchGeminiTo?.let { target ->
+        AccountSwitchDialog(
+            targetName = target.name,
+            perChat = session.geminiAccount != null,
+            isCurrentChatAccount = target == Engines.chatGeminiAccount(session, geminiAccounts),
+            sessionWorking = session.working,
+            busyCount = sessions.count { it.working && Engines.isGemini(it) },
+            onSwitchAll = { act { store.setGeminiAccount(target.configDir) }; switchGeminiTo = null },
+            onSwitchThisChat = { act { store.setSessionGeminiAccount(session.id, target.configDir) }; switchGeminiTo = null },
+            onDismiss = { switchGeminiTo = null },
+        )
     }
 
     if (signingIn) SignInDialog(store, onDone = { signingIn = false })
     signInAgain?.let { name -> SignInDialog(store, account = name, onDone = { signInAgain = null; scope.launch { store.refreshOptions() } }) }
+    if (signingInGemini) GeminiSignInDialog(store, onDone = { signingInGemini = false })
+    signInGeminiAgain?.let { name -> GeminiSignInDialog(store, account = name, onDone = { signInGeminiAgain = null; scope.launch { store.refreshGemini() } }) }
+}
+
+@Composable
+private fun AccountSwitchDialog(
+    targetName: String,
+    perChat: Boolean,
+    isCurrentChatAccount: Boolean,
+    sessionWorking: Boolean,
+    busyCount: Int,
+    onSwitchAll: () -> Unit,
+    onSwitchThisChat: () -> Unit,
+    onDismiss: () -> Unit,
+) {
+    val everyChat = if (busyCount > 0) "Every chat moves to it, and becomes the default for new chats. $busyCount chat${if (busyCount == 1) " is" else "s are"} working and will stop mid-turn."
+    else "Every chat moves to it, and it becomes the default for new chats."
+    if (!perChat) {
+        AlertDialog(
+            onDismissRequest = onDismiss,
+            title = { Text("Switch to $targetName?") },
+            text = { Text(everyChat, style = Type.body) },
+            confirmButton = { TextButton(onClick = onSwitchAll) { Text("Switch") } },
+            dismissButton = { TextButton(onClick = onDismiss) { Text("Cancel") } },
+        )
+    } else {
+        AlertDialog(
+            onDismissRequest = onDismiss,
+            title = { Text("Use $targetName") },
+            text = {
+                Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                    Text(
+                        if (sessionWorking) "This chat goes on with $targetName. What it is doing now carries on there."
+                        else "This chat goes on with $targetName. Other chats stay where they are.",
+                        style = Type.body,
+                    )
+                    Text("Or for every chat: $everyChat", style = Type.small)
+                }
+            },
+            confirmButton = {
+                Row {
+                    TextButton(onClick = onSwitchAll) { Text("Every chat") }
+                    if (!isCurrentChatAccount) {
+                        TextButton(onClick = onSwitchThisChat) { Text("This chat") }
+                    }
+                }
+            },
+            dismissButton = { TextButton(onClick = onDismiss) { Text("Cancel") } },
+        )
+    }
+}
+
+private val ACCOUNT_NAME_PATTERN = Regex("^[a-z0-9-]+$")
+
+@Composable
+private fun AccountTargetPicker(
+    defaultSubtitle: String,
+    namedSubtitle: String,
+    useDefault: Boolean,
+    onUseDefault: (Boolean) -> Unit,
+    name: String,
+    onNameChange: (String) -> Unit,
+) {
+    Row(verticalAlignment = Alignment.CenterVertically, modifier = Modifier.clickable { onUseDefault(true) }) {
+        androidx.compose.material3.RadioButton(selected = useDefault, onClick = { onUseDefault(true) })
+        Column {
+            Text("Default account", style = Type.body)
+            Text(defaultSubtitle, style = Type.tiny)
+        }
+    }
+    Row(verticalAlignment = Alignment.CenterVertically, modifier = Modifier.clickable { onUseDefault(false) }) {
+        androidx.compose.material3.RadioButton(selected = !useDefault, onClick = { onUseDefault(false) })
+        Column {
+            Text("New named account", style = Type.body)
+            Text(namedSubtitle, style = Type.tiny)
+        }
+    }
+    if (!useDefault) {
+        OutlinedTextField(
+            value = name,
+            onValueChange = { onNameChange(it.lowercase()) },
+            label = { Text("Name, e.g. work") },
+            singleLine = true,
+            isError = name.isNotEmpty() && !ACCOUNT_NAME_PATTERN.matches(name) || name == "default",
+        )
+    }
 }
 
 /**
@@ -236,29 +337,14 @@ internal fun SignInDialog(store: Store, onDone: () -> Unit, account: String? = n
                 } else if (loginId == null && account != null) {
                     Text("A page opens to sign in. Then paste the code it shows here. Running chats keep going.", style = Type.small)
                 } else if (loginId == null) {
-                    Row(verticalAlignment = Alignment.CenterVertically, modifier = Modifier.clickable { useDefault = true }) {
-                        androidx.compose.material3.RadioButton(selected = useDefault, onClick = { useDefault = true })
-                        Column {
-                            Text("Default account", style = Type.body)
-                            Text("The one Claude Code itself uses on the server", style = Type.tiny)
-                        }
-                    }
-                    Row(verticalAlignment = Alignment.CenterVertically, modifier = Modifier.clickable { useDefault = false }) {
-                        androidx.compose.material3.RadioButton(selected = !useDefault, onClick = { useDefault = false })
-                        Column {
-                            Text("New named account", style = Type.body)
-                            Text("A separate login under ~/.claude-accounts", style = Type.tiny)
-                        }
-                    }
-                    if (!useDefault) {
-                        OutlinedTextField(
-                            value = name,
-                            onValueChange = { name = it.lowercase() },
-                            label = { Text("Name, e.g. work") },
-                            singleLine = true,
-                            isError = name.isNotEmpty() && !Regex("^[a-z0-9-]+$").matches(name) || name == "default",
-                        )
-                    }
+                    AccountTargetPicker(
+                        defaultSubtitle = "The one Claude Code itself uses on the server",
+                        namedSubtitle = "A separate login under ~/.claude-accounts",
+                        useDefault = useDefault,
+                        onUseDefault = { useDefault = it },
+                        name = name,
+                        onNameChange = { name = it },
+                    )
                 } else {
                     Text("Sign in on the page that opened, then paste the code it shows.", style = Type.small)
                     OutlinedTextField(value = code, onValueChange = { code = it }, label = { Text("Code") }, singleLine = true)
@@ -267,7 +353,7 @@ internal fun SignInDialog(store: Store, onDone: () -> Unit, account: String? = n
             }
         },
         confirmButton = {
-            val nameOk = account != null || useDefault || (Regex("^[a-z0-9-]+$").matches(name) && name != "default")
+            val nameOk = account != null || useDefault || (ACCOUNT_NAME_PATTERN.matches(name) && name != "default")
             TextButton(enabled = !busy && (loginId != null || nameOk), onClick = {
                 busy = true
                 message = null
@@ -297,24 +383,43 @@ internal fun SignInDialog(store: Store, onDone: () -> Unit, account: String? = n
 
 /**
  * Sign Antigravity in with Google, the same steps as [SignInDialog]: the
- * server starts it, its page opens here, the code (or the address the page
- * lands on) is pasted back.
+ * server starts it (for [account], or asking default vs new named account), its
+ * page opens here, and the code (or the address the page lands on) is pasted back.
  */
 @Composable
-internal fun GeminiSignInDialog(store: Store, onDone: () -> Unit) {
+internal fun GeminiSignInDialog(store: Store, onDone: () -> Unit, account: String? = null) {
     val context = LocalContext.current
     val scope = rememberCoroutineScope()
+    var name by remember { mutableStateOf("") }
+    var useDefault by remember { mutableStateOf(true) }
     var code by remember { mutableStateOf("") }
     var loginId by remember { mutableStateOf<String?>(null) }
     var message by remember { mutableStateOf<String?>(null) }
     var busy by remember { mutableStateOf(false) }
     AlertDialog(
         onDismissRequest = onDone,
-        title = { Text(if (loginId == null) "Sign in to Gemini" else "Paste the code") },
+        title = {
+            Text(
+                when {
+                    loginId != null -> "Paste the code"
+                    account == null || account == "default" -> "Sign in to Gemini"
+                    else -> "Sign in to Gemini ($account)"
+                },
+            )
+        },
         text = {
             Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
-                if (loginId == null) {
-                    Text("A Google page opens to sign Antigravity in on the server. Then paste the code it shows here. Claude chats keep going.", style = Type.small)
+                if (loginId == null && account != null) {
+                    Text("A Google page opens to sign Antigravity in on the server. Then paste the code it shows here. Running chats keep going.", style = Type.small)
+                } else if (loginId == null) {
+                    AccountTargetPicker(
+                        defaultSubtitle = "The Google login Antigravity uses in ~/.gemini",
+                        namedSubtitle = "A separate Google login under ~/.gemini-accounts",
+                        useDefault = useDefault,
+                        onUseDefault = { useDefault = it },
+                        name = name,
+                        onNameChange = { name = it },
+                    )
                 } else {
                     Text("Sign in on the page that opened, then paste the code it shows, or the address it landed on.", style = Type.small)
                     OutlinedTextField(value = code, onValueChange = { code = it }, label = { Text("Code") }, singleLine = true)
@@ -323,14 +428,16 @@ internal fun GeminiSignInDialog(store: Store, onDone: () -> Unit) {
             }
         },
         confirmButton = {
-            TextButton(enabled = !busy && (loginId == null || code.isNotBlank()), onClick = {
+            val nameOk = account != null || useDefault || (ACCOUNT_NAME_PATTERN.matches(name) && name != "default")
+            TextButton(enabled = !busy && (if (loginId == null) nameOk else code.isNotBlank()), onClick = {
                 busy = true
                 message = null
                 scope.launch {
                     runCatching {
                         val id = loginId
                         if (id == null) {
-                            val started = store.startGeminiLogin()
+                            val target = account ?: if (useDefault) "default" else name.trim()
+                            val started = store.startGeminiLogin(target)
                             loginId = started.loginId
                             context.startActivity(Intent(Intent.ACTION_VIEW, Uri.parse(started.url)))
                         } else {

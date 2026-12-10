@@ -2,6 +2,9 @@ package me.jagajaga.persist.ui.chat
 
 import kotlinx.serialization.json.Json
 import me.jagajaga.persist.data.EngineModel
+import me.jagajaga.persist.data.GeminiAccountInfo
+import me.jagajaga.persist.data.GeminiAccountUsage
+import me.jagajaga.persist.data.geminiAccountsFromPush
 import me.jagajaga.persist.data.GeminiQuota
 import me.jagajaga.persist.data.GeminiStatus
 import me.jagajaga.persist.data.ModelDescriptor
@@ -10,6 +13,7 @@ import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
+import kotlinx.serialization.json.jsonObject
 import org.junit.Test
 
 class EnginesTest {
@@ -175,5 +179,64 @@ class EnginesTest {
         assertFalse("no quotas read", gemini().empty)
         assertFalse(Engines.engineChoices(signedIn.copy(quotas = listOf(GeminiQuota("Gemini Models", "Five Hour Limit", 0.0))))[0].empty)
         assertFalse("not signed in: the warning says so, not the quota", Engines.engineChoices(signedOut.copy(quotas = listOf(GeminiQuota("Gemini Models", "Five Hour Limit", 0.0))))[1].empty)
+    }
+
+    // ---------------------------------------------------------- Google accounts
+
+    private val one = GeminiAccountInfo("default", null, active = true, signedIn = true, email = "one@example.com",
+        lastUsage = GeminiAccountUsage(listOf(GeminiQuota("Gemini Models", "Weekly Limit", 80.0)), now))
+    private val work = GeminiAccountInfo("work", "/home/u/.gemini-accounts/work", active = false, signedIn = true, email = "two@example.com",
+        lastUsage = GeminiAccountUsage(listOf(GeminiQuota("Gemini Models", "Five Hour Limit", 0.0)), now - 2 * 3_600_000))
+
+    @Test
+    fun `a geminiAccounts push carries its list under accounts, as the daemon sends it`() {
+        val push = json.parseToJsonElement(
+            """{"kind":"geminiAccounts","accounts":[{"name":"default","configDir":null,"active":true,"signedIn":true,"email":"one@example.com",""" +
+                """"lastUsage":{"quotas":[{"group":"Gemini Models","window":"Weekly Limit","remaining":80,"resetsAt":null}],"at":5}},""" +
+                """{"name":"work","configDir":"/home/u/.gemini-accounts/work","active":false,"signedIn":false,"lastUsage":null}]}""",
+        ).jsonObject
+        val list = geminiAccountsFromPush(json, push)!!
+        assertEquals(listOf("default", "work"), list.map { it.name })
+        assertEquals(80.0, list[0].lastUsage!!.quotas[0].remaining, 0.0)
+        assertFalse(list[1].signedIn)
+        assertNull(geminiAccountsFromPush(json, json.parseToJsonElement("""{"kind":"geminiAccounts"}""").jsonObject))
+    }
+
+    @Test
+    fun `any signed-in Google account offers Gemini, and a Gemini chat shows its accounts`() {
+        assertTrue(Engines.offerGemini(signedOut, listOf(work)))
+        assertFalse(Engines.offerGemini(null, listOf(work.copy(signedIn = false))))
+        assertEquals(Engines.Sections(engine = true, effort = false, account = false, geminiAccount = true), Engines.sections(chat("gemini"), signedIn, emptyList(), listOf(one, work)))
+        assertFalse("an older server lists no Google accounts", Engines.sections(chat("gemini"), signedIn).geminiAccount)
+        assertFalse("a Claude chat shows Claude's accounts", Engines.sections(chat("claude"), signedIn, emptyList(), listOf(one, work)).geminiAccount)
+    }
+
+    @Test
+    fun `a chat's Google account is its own, else the active one`() {
+        val g = chat("gemini")
+        assertEquals(one, Engines.chatGeminiAccount(g, listOf(one, work)))
+        val moved = g.copy(geminiAccount = "work", geminiAccountDir = "/home/u/.gemini-accounts/work")
+        assertEquals(work, Engines.chatGeminiAccount(moved, listOf(one, work)))
+        // The engine note follows that chat's own account, not the default's.
+        assertEquals("5h 0% left", Engines.engineChoices(signedIn, listOf(one, work), moved)[1].note)
+        assertTrue(Engines.engineChoices(signedIn, listOf(one, work), moved)[1].empty)
+        assertEquals("7d 80% left", Engines.engineChoices(signedIn, listOf(one, work), g)[1].note)
+    }
+
+    @Test
+    fun `the Gemini note ignores the Claude-and-GPT bucket while a Gemini bucket is reported`() {
+        val quotas = listOf(GeminiQuota("Gemini Models", "Weekly Limit", 80.0), GeminiQuota("Claude and GPT models", "Weekly Limit", 0.0))
+        assertEquals("7d 80% left", Engines.tightest(quotas))
+        assertFalse(Engines.exhausted(quotas))
+        assertEquals("7d 0% left", Engines.tightest(listOf(GeminiQuota("Claude and GPT models", "Weekly Limit", 0.0))))
+    }
+
+    @Test
+    fun `a Google account row names its login and reads its quota, with age when not in use`() {
+        assertEquals("work (two@example.com)", Engines.geminiAccountLabel(work))
+        assertEquals("work (two@example.com) — not signed in, tap to sign in", Engines.geminiAccountLabel(work.copy(signedIn = false)))
+        assertEquals("7d 80% left", Engines.geminiAccountUsage(one, now))
+        assertEquals("5h 0% left · ${Options.age(work.lastUsage!!.at, now)}", Engines.geminiAccountUsage(work, now))
+        assertNull(Engines.geminiAccountUsage(work.copy(lastUsage = null), now))
     }
 }

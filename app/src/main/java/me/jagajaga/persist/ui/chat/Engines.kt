@@ -1,6 +1,8 @@
 package me.jagajaga.persist.ui.chat
 
 import me.jagajaga.persist.data.EngineModel
+import me.jagajaga.persist.data.GeminiAccountInfo
+import me.jagajaga.persist.data.GeminiQuota
 import me.jagajaga.persist.data.GeminiStatus
 import me.jagajaga.persist.data.ModelDescriptor
 import me.jagajaga.persist.data.SessionInfo
@@ -21,7 +23,8 @@ object Engines {
     fun tag(session: SessionInfo): String? = if (isGemini(session)) "Gemini" else null
 
     /** A new chat may start on Gemini only when Antigravity is signed in on the server. */
-    fun offerGemini(status: GeminiStatus?): Boolean = status?.signedIn == true
+    fun offerGemini(status: GeminiStatus?, accounts: List<GeminiAccountInfo> = emptyList()): Boolean =
+        status?.signedIn == true || accounts.any { it.signedIn }
 
     /** A limit notice's "Continue on Gemini/Claude": offered until the chat is on that engine. */
     fun offerContinue(notice: ThreadItem.Notice, session: SessionInfo?): Boolean {
@@ -51,21 +54,33 @@ object Engines {
     }
 
     /** Which parts of the options sheet show for this chat. */
-    data class Sections(val engine: Boolean, val effort: Boolean, val account: Boolean)
+    data class Sections(
+        val engine: Boolean,
+        val effort: Boolean,
+        val account: Boolean,
+        val geminiAccount: Boolean = false,
+    )
 
     /**
-     * Gemini has no Claude account, and shows Effort only when the selected
-     * model supports thinking levels (Orchestrators manage thinking themselves
-     * and older servers send flat model+effort rows). The engine choice shows
-     * wherever there is a second engine to choose (or the chat is already on it
-     * and needs a way back).
+     * Claude chats show Claude's account; Gemini chats show Gemini's account once
+     * the server supports `listGeminiAccounts` (older servers leave [geminiAccounts]
+     * empty so the section stays hidden). Effort shows on Gemini only when the
+     * selected model supports thinking levels. The engine choice shows wherever
+     * there is a second engine to choose (or the chat is already on it and needs
+     * a way back).
      */
-    fun sections(session: SessionInfo, status: GeminiStatus?, geminiModels: List<EngineModel> = emptyList()): Sections {
+    fun sections(
+        session: SessionInfo,
+        status: GeminiStatus?,
+        geminiModels: List<EngineModel> = emptyList(),
+        geminiAccounts: List<GeminiAccountInfo> = emptyList(),
+    ): Sections {
         val gemini = isGemini(session)
         return Sections(
-            engine = gemini || offerGemini(status),
+            engine = gemini || offerGemini(status, geminiAccounts),
             effort = !gemini || geminiEffortChoices(session, geminiModels).isNotEmpty(),
             account = !gemini,
+            geminiAccount = gemini && geminiAccounts.isNotEmpty(),
         )
     }
 
@@ -89,16 +104,26 @@ object Engines {
     data class EngineChoice(val value: String, val label: String, val note: String?, val warn: Boolean, val empty: Boolean = false)
 
     /** Claude and Gemini, Gemini noting its tightest quota, or that it isn't signed in. */
-    fun engineChoices(status: GeminiStatus?): List<EngineChoice> {
-        val signedIn = offerGemini(status)
+    fun engineChoices(
+        status: GeminiStatus?,
+        accounts: List<GeminiAccountInfo> = emptyList(),
+        session: SessionInfo? = null,
+    ): List<EngineChoice> {
+        val signedIn = offerGemini(status, accounts)
+        val activeAccount = if (accounts.isNotEmpty()) {
+            session?.let { chatGeminiAccount(it, accounts) }
+                ?: accounts.firstOrNull { it.active && it.signedIn }
+                ?: accounts.firstOrNull { it.signedIn }
+        } else null
+        val quotas = activeAccount?.lastUsage?.quotas ?: status?.quotas.orEmpty()
         return listOf(
             EngineChoice(CLAUDE, "Claude", null, false),
             EngineChoice(
                 GEMINI,
                 if (signedIn) "Gemini" else "Gemini — not signed in, see Settings",
-                if (signedIn) status?.let { tightest(it) } else null,
+                if (signedIn) tightest(quotas) else null,
                 !signedIn,
-                signedIn && status?.let { exhausted(it) } == true,
+                signedIn && exhausted(quotas),
             ),
         )
     }
@@ -122,20 +147,65 @@ object Engines {
      * left, Claude what is used; the word "left" keeps the two apart. A reset
      * already past is dropped, as for Claude.
      */
-    fun quotaLines(status: GeminiStatus?, now: Long, zone: java.time.ZoneId = java.time.ZoneId.systemDefault()): List<QuotaLine> =
-        status?.quotas.orEmpty().map { q ->
+    fun quotaLines(quotas: List<GeminiQuota>, now: Long, zone: java.time.ZoneId = java.time.ZoneId.systemDefault()): List<QuotaLine> =
+        quotas.map { q ->
             val left = q.remaining.coerceIn(0.0, 100.0).roundToInt()
             val resets = q.resetsAt?.takeIf { it > now }?.let { " · resets " + Options.resetTime(it, now, zone) } ?: ""
             QuotaLine("${groupLabel(q.group)} ${windowLabel(q.window)} $left% left$resets", left <= 0)
         }
 
+    fun quotaLines(status: GeminiStatus?, now: Long, zone: java.time.ZoneId = java.time.ZoneId.systemDefault()): List<QuotaLine> =
+        quotaLines(status?.quotas.orEmpty(), now, zone)
+
+    fun quotaLines(account: GeminiAccountInfo, now: Long, zone: java.time.ZoneId = java.time.ZoneId.systemDefault()): List<QuotaLine> =
+        quotaLines(account.lastUsage?.quotas.orEmpty(), now, zone)
+
+    /**
+     * The Gemini-models quota nearest running out. Antigravity also reports a
+     * "Claude and GPT models" bucket; a note beside "Gemini" reading 0% because
+     * that one ran dry would say Gemini is out when it is not, so the other
+     * buckets count only when no Gemini bucket is reported at all.
+     */
+    private fun tightestQuota(quotas: List<GeminiQuota>): GeminiQuota? =
+        (quotas.filter { it.group.contains("gemini", ignoreCase = true) }.ifEmpty { quotas }).minByOrNull { it.remaining }
+
     /** "5h 12% left": the quota nearest running out, for a short note. */
-    fun tightest(status: GeminiStatus): String? =
-        status.quotas.minByOrNull { it.remaining }?.let { q -> "${windowLabel(q.window)} ${q.remaining.coerceIn(0.0, 100.0).roundToInt()}% left" }
+    fun tightest(quotas: List<GeminiQuota>): String? =
+        tightestQuota(quotas)?.let { q -> "${windowLabel(q.window)} ${q.remaining.coerceIn(0.0, 100.0).roundToInt()}% left" }
+
+    fun tightest(status: GeminiStatus): String? = tightest(status.quotas)
 
     /** The tightest quota has nothing left, as Settings counts it (rounded, so 0.4% is empty too). */
-    fun exhausted(status: GeminiStatus): Boolean =
-        status.quotas.minByOrNull { it.remaining }?.let { it.remaining.coerceIn(0.0, 100.0).roundToInt() <= 0 } == true
+    fun exhausted(quotas: List<GeminiQuota>): Boolean =
+        tightestQuota(quotas)?.let { it.remaining.coerceIn(0.0, 100.0).roundToInt() <= 0 } == true
+
+    fun exhausted(status: GeminiStatus): Boolean = exhausted(status.quotas)
+
+    /** Which Google account this Gemini chat runs on, falling back to the active default. */
+    fun chatGeminiAccount(session: SessionInfo, accounts: List<GeminiAccountInfo>): GeminiAccountInfo? =
+        if (session.geminiAccount != null) {
+            accounts.firstOrNull { it.configDir == session.geminiAccountDir && it.name == session.geminiAccount }
+                ?: accounts.firstOrNull { it.name == session.geminiAccount }
+        } else {
+            accounts.firstOrNull { it.active }
+        }
+
+    /** Display label for a Gemini account row in Settings and OptionsSheet. */
+    fun geminiAccountLabel(account: GeminiAccountInfo): String {
+        val base = if (!account.email.isNullOrBlank() && account.email != account.name) "${account.name} (${account.email})" else account.name
+        return when {
+            !account.signedIn -> "$base — not signed in, tap to sign in"
+            account.loginExpired -> "$base — login expired, tap to sign in"
+            else -> base
+        }
+    }
+
+    /** Tightest quota note beside a Gemini account, carrying reading age when inactive. */
+    fun geminiAccountUsage(account: GeminiAccountInfo, now: Long): String? {
+        val reading = account.lastUsage ?: return null
+        val label = tightest(reading.quotas) ?: return null
+        return if (account.active) label else "$label · ${Options.age(reading.at, now)}"
+    }
 
     /** "Gemini Models" -> "Gemini", "Claude and GPT models" -> "Claude and GPT". */
     fun groupLabel(group: String): String = group.trim().replace(Regex("\\s+models$", RegexOption.IGNORE_CASE), "").ifEmpty { "Gemini" }

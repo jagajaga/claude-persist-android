@@ -354,8 +354,9 @@ private fun NewChat(c: Container, nav: NavHostController) {
     // Claude unless Gemini is picked; Gemini is offered only once Antigravity is signed in on the server.
     var engine by remember { mutableStateOf(Engines.CLAUDE) }
     val gemini by c.store.gemini.collectAsState()
+    val geminiAccounts by c.store.geminiAccounts.collectAsState()
     LaunchedEffect(Unit) { c.store.refreshGemini() }
-    val offerGemini = Engines.offerGemini(gemini)
+    val offerGemini = Engines.offerGemini(gemini, geminiAccounts)
     val startOn = if (offerGemini && engine == Engines.GEMINI) Engines.GEMINI else null
     val scope = rememberCoroutineScope()
     val chosen = folder
@@ -493,36 +494,80 @@ private fun AccountsSection(c: Container) {
 }
 
 /**
- * Gemini, through Antigravity on the server: signed in or not, its quotas,
- * and signing in. Not shown at all on a server without Gemini.
+ * Gemini, through Antigravity on the server: all known Google accounts, their
+ * active marker and quotas, and adding/re-signing into accounts. Falls back
+ * gracefully to single-account `geminiStatus` on older servers.
  */
 @Composable
 private fun GeminiSection(c: Container) {
     val status by c.store.gemini.collectAsState()
-    var signIn by remember { mutableStateOf(false) }
-    val s = status ?: return
+    val accounts by c.store.geminiAccounts.collectAsState()
+    var signInTarget by remember { mutableStateOf<String?>(null) }
+    var addAccount by remember { mutableStateOf(false) }
+    var refreshAfter by remember { mutableStateOf(false) }
+    LaunchedEffect(refreshAfter) { if (refreshAfter) { c.store.refreshGemini(); refreshAfter = false } }
+    val s = status
+    if (s == null && accounts.isEmpty()) return
     Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
         Text("Gemini (Antigravity)", style = Type.small.copy(fontWeight = FontWeight.SemiBold))
-        Row(verticalAlignment = Alignment.CenterVertically) {
-            Column(Modifier.weight(1f)) {
-                s.email?.let { Text(it, style = Type.body, maxLines = 1, overflow = androidx.compose.ui.text.style.TextOverflow.Ellipsis) }
-                // What is left of each quota, and when it resets; one run out in red.
-                for (line in Engines.quotaLines(s, System.currentTimeMillis())) {
-                    Text(line.text, style = Type.tiny.copy(color = if (line.empty) Palette.error else Palette.muted))
+        if (accounts.isNotEmpty()) {
+            if (s?.installed == false) {
+                Text("Antigravity isn't installed on the server", style = Type.tiny.copy(color = Palette.error))
+            } else {
+                val now = System.currentTimeMillis()
+                for (a in accounts) {
+                    val dead = !a.signedIn || a.loginExpired
+                    Row(verticalAlignment = Alignment.CenterVertically) {
+                        Column(Modifier.weight(1f)) {
+                            Text(a.name + if (a.active) "  · in use" else "", style = Type.body)
+                            a.email?.let { Text(it, style = Type.small.copy(color = Palette.muted), maxLines = 1, overflow = androidx.compose.ui.text.style.TextOverflow.Ellipsis) }
+                            for (line in Engines.quotaLines(a, now)) {
+                                Text(line.text, style = Type.tiny.copy(color = if (line.empty) Palette.error else Palette.muted))
+                            }
+                            Text(
+                                when {
+                                    !a.signedIn -> "Not signed in"
+                                    a.loginExpired -> "Login expired"
+                                    else -> "Signed in"
+                                },
+                                style = Type.tiny.copy(color = if (dead) Palette.error else Palette.muted),
+                            )
+                        }
+                        if (dead) {
+                            TextButton(onClick = { signInTarget = if (a.configDir == null) "default" else a.name }) {
+                                Text(if (!a.signedIn) "Sign in to Gemini" else "Sign in again")
+                            }
+                        }
+                    }
                 }
-                Text(
-                    when {
-                        !s.installed -> "Antigravity isn't installed on the server"
-                        s.signedIn -> "Signed in"
-                        else -> "Not signed in"
-                    },
-                    style = Type.tiny.copy(color = if (s.signedIn) Palette.muted else Palette.error),
-                )
+                OutlinedButton(onClick = { addAccount = true }) { Text("Add Google account…") }
             }
-            if (s.installed && !s.signedIn) TextButton(onClick = { signIn = true }) { Text("Sign in to Gemini") }
+        } else if (s != null) {
+            Row(verticalAlignment = Alignment.CenterVertically) {
+                Column(Modifier.weight(1f)) {
+                    s.email?.let { Text(it, style = Type.body, maxLines = 1, overflow = androidx.compose.ui.text.style.TextOverflow.Ellipsis) }
+                    for (line in Engines.quotaLines(s, System.currentTimeMillis())) {
+                        Text(line.text, style = Type.tiny.copy(color = if (line.empty) Palette.error else Palette.muted))
+                    }
+                    Text(
+                        when {
+                            !s.installed -> "Antigravity isn't installed on the server"
+                            s.signedIn -> "Signed in"
+                            else -> "Not signed in"
+                        },
+                        style = Type.tiny.copy(color = if (s.signedIn) Palette.muted else Palette.error),
+                    )
+                }
+                if (s.installed && !s.signedIn) TextButton(onClick = { signInTarget = "default" }) { Text("Sign in to Gemini") }
+            }
         }
     }
-    if (signIn) me.jagajaga.persist.ui.chat.GeminiSignInDialog(c.store, onDone = { signIn = false })
+    signInTarget?.let { target ->
+        me.jagajaga.persist.ui.chat.GeminiSignInDialog(c.store, account = target, onDone = { signInTarget = null; refreshAfter = true })
+    }
+    if (addAccount) {
+        me.jagajaga.persist.ui.chat.GeminiSignInDialog(c.store, onDone = { addAccount = false; refreshAfter = true })
+    }
 }
 
 /**

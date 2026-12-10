@@ -187,6 +187,8 @@ class Store(
             "board" -> boards.onPush(message)
             "talk" -> talk.onPush(message)
             "rateLimits" -> runCatching { _usage.value = json.decodeFromJsonElement(UsageSnapshot.serializer(), message["usage"]!!) }
+            "accounts" -> runCatching { _accounts.value = json.decodeFromJsonElement(ListSerializer(AccountInfo.serializer()), message["accounts"]!!) }
+            "geminiAccounts" -> geminiAccountsFromPush(json, message)?.let { _geminiAccounts.value = it }
         }
     }
 
@@ -637,14 +639,18 @@ class Store(
     private val _gemini = MutableStateFlow<GeminiStatus?>(null)
     /** Antigravity on the server; null until known, and on a server without Gemini. */
     val gemini: StateFlow<GeminiStatus?> = _gemini
+    private val _geminiAccounts = MutableStateFlow<List<GeminiAccountInfo>>(emptyList())
+    /** Known Google/Antigravity accounts; empty on servers older than multi-account Gemini. */
+    val geminiAccounts: StateFlow<List<GeminiAccountInfo>> = _geminiAccounts
     /** Kept on disk, so a Gemini chat's model is named from the first frame, before the server answers. */
     private val _geminiModels = MutableStateFlow(readCached(GEMINI_MODELS_FILE, ListSerializer(EngineModel.serializer())) ?: emptyList())
     val geminiModels: StateFlow<List<EngineModel>> = _geminiModels
 
     /**
-     * Gemini's status, and its models when signed in. A server without the
-     * ops refuses them ("Unknown op"): Gemini is then simply not there, and
-     * every Gemini control stays hidden. A dropped connection keeps what was known.
+     * Gemini's status, accounts, and models when signed in. A server without
+     * the ops refuses them ("Unknown op"): Gemini is then simply not there, and
+     * every Gemini control stays hidden. Older servers lacking `listGeminiAccounts`
+     * leave `geminiAccounts` empty while keeping `geminiStatus` working.
      */
     suspend fun refreshGemini() {
         try {
@@ -652,13 +658,17 @@ class Store(
             _gemini.value = status
         } catch (e: GatewayException) {
             _gemini.value = null
+            _geminiAccounts.value = emptyList()
             return
         } catch (e: kotlinx.coroutines.CancellationException) {
             throw e
         } catch (e: Exception) {
             return
         }
-        if (_gemini.value?.signedIn == true) runCatching {
+        runCatching {
+            _geminiAccounts.value = json.decodeFromJsonElement(ListSerializer(GeminiAccountInfo.serializer()), gw.request("listGeminiAccounts", waitForConnectionMs = 5_000)!!)
+        }
+        if (_gemini.value?.signedIn == true || _geminiAccounts.value.any { it.signedIn }) runCatching {
             val models = json.decodeFromJsonElement(ListSerializer(EngineModel.serializer()), gw.request("listGeminiModels", waitForConnectionMs = 5_000)!!)
             _geminiModels.value = models
             save(GEMINI_MODELS_FILE, ListSerializer(EngineModel.serializer()), models)
@@ -676,8 +686,26 @@ class Store(
         refreshSessions()
     }
 
-    suspend fun startGeminiLogin(): LoginStarted =
-        json.decodeFromJsonElement(LoginStarted.serializer(), gw.request("startGeminiLogin")!!)
+    /** Move one Gemini chat to a Google account; every other chat stays where it is. */
+    suspend fun setSessionGeminiAccount(sessionId: String, configDir: String?) {
+        gw.request("setSessionGeminiAccount", mapOf("sessionId" to JsonPrimitive(sessionId), "configDir" to (configDir?.let { JsonPrimitive(it) } ?: JsonNull)))
+        refreshSessions()
+    }
+
+    /** Set the default Gemini account for every chat. */
+    suspend fun setGeminiAccount(configDir: String?) {
+        val result = gw.request("setGeminiAccount", mapOf("configDir" to (configDir?.let { JsonPrimitive(it) } ?: JsonNull)))
+        result?.let { _geminiAccounts.value = json.decodeFromJsonElement(ListSerializer(GeminiAccountInfo.serializer()), it) }
+        refreshGemini()
+        refreshSessions()
+    }
+
+    suspend fun startGeminiLogin(name: String? = null): LoginStarted {
+        val params = buildMap<String, JsonElement> {
+            if (!name.isNullOrBlank()) put("name", JsonPrimitive(name))
+        }
+        return json.decodeFromJsonElement(LoginStarted.serializer(), gw.request("startGeminiLogin", params)!!)
+    }
 
     /** The code Google showed (or the address it landed on). Throws when it is refused. */
     suspend fun finishGeminiLogin(loginId: String, code: String): GeminiStatus {

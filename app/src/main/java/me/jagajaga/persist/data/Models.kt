@@ -24,6 +24,10 @@ data class SessionInfo(
     val account: String? = null,
     /** Its config dir; null for the default ~/.claude. */
     val accountDir: String? = null,
+    /** The Gemini account this chat runs on, by name. */
+    val geminiAccount: String? = null,
+    /** Its config dir; null for the default ~/.gemini. */
+    val geminiAccountDir: String? = null,
     val retryAt: Long? = null,
     /** What runs its turns: "claude" or "gemini"; absent from older servers, which only run Claude. */
     val engine: String? = null,
@@ -244,6 +248,30 @@ data class GeminiStatus(
     val quotas: List<GeminiQuota> = emptyList(),
     val at: Long? = null,
 )
+
+@Serializable
+data class GeminiAccountUsage(val quotas: List<GeminiQuota> = emptyList(), val at: Long = 0)
+
+/** A Google/Antigravity login the daemon can run Gemini chats under (GeminiAccountInfo in protocol.ts). */
+@Serializable
+data class GeminiAccountInfo(
+    val name: String,
+    val configDir: String? = null,
+    val active: Boolean = false,
+    val signedIn: Boolean = false,
+    val loginExpired: Boolean = false,
+    val email: String? = null,
+    val lastUsage: GeminiAccountUsage? = null,
+)
+
+/**
+ * The account list in a `geminiAccounts` push (`{kind, accounts}`, as the
+ * Claude `accounts` push); null when the message does not carry one.
+ */
+fun geminiAccountsFromPush(json: kotlinx.serialization.json.Json, message: JsonObject): List<GeminiAccountInfo>? =
+    message["accounts"]?.let {
+        runCatching { json.decodeFromJsonElement(kotlinx.serialization.builtins.ListSerializer(GeminiAccountInfo.serializer()), it) }.getOrNull()
+    }
 
 @Serializable
 data class LoginStarted(val loginId: String, val url: String)
