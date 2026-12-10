@@ -54,13 +54,35 @@ object Engines {
     data class Sections(val engine: Boolean, val effort: Boolean, val account: Boolean)
 
     /**
-     * Gemini has no effort levels and no Claude account; the engine choice
-     * shows wherever there is a second engine to choose (or the chat is
-     * already on it and needs a way back).
+     * Gemini has no Claude account, and shows Effort only when the selected
+     * model supports thinking levels (Orchestrators manage thinking themselves
+     * and older servers send flat model+effort rows). The engine choice shows
+     * wherever there is a second engine to choose (or the chat is already on it
+     * and needs a way back).
      */
-    fun sections(session: SessionInfo, status: GeminiStatus?): Sections {
+    fun sections(session: SessionInfo, status: GeminiStatus?, geminiModels: List<EngineModel> = emptyList()): Sections {
         val gemini = isGemini(session)
-        return Sections(engine = gemini || offerGemini(status), effort = !gemini, account = !gemini)
+        return Sections(
+            engine = gemini || offerGemini(status),
+            effort = !gemini || geminiEffortChoices(session, geminiModels).isNotEmpty(),
+            account = !gemini,
+        )
+    }
+
+    /** Thinking levels the active/selected Gemini model supports; empty when none (Orchestrator or older server). */
+    fun geminiEffortLevels(session: SessionInfo, models: List<EngineModel>): List<String> {
+        val effective = session.model?.takeIf { it.isNotEmpty() } ?: session.activeModel ?: models.firstOrNull()?.value
+        val found = models.firstOrNull { it.value == effective }
+        if (found?.effortLevels != null) return found.effortLevels
+        return if (models.any { it.effortLevels != null }) listOf("low", "medium", "high", "xhigh") else emptyList()
+    }
+
+    /** Effort choices for a Gemini chat ("" is default), or empty when the model has no effort levels. */
+    fun geminiEffortChoices(session: SessionInfo, models: List<EngineModel>): List<String> {
+        val levels = geminiEffortLevels(session, models)
+        if (levels.isEmpty() && session.effort.isNullOrEmpty()) return emptyList()
+        val withCurrent = if (!session.effort.isNullOrEmpty() && session.effort !in levels) levels + session.effort else levels
+        return listOf("") + withCurrent
     }
 
     /** [empty]: the note is a quota with nothing left, shown in the error colour as in Settings. */
@@ -85,12 +107,12 @@ object Engines {
     fun geminiModelChoices(models: List<EngineModel>, chosen: String?, active: String?): List<Pair<String, String>> =
         Options.modelChoices(asDescriptors(models), chosen, active)
 
-    /** The composer's pill: Gemini names its own model and has no effort. */
+    /** The composer's pill: model name plus effort when one is set. */
     fun pill(session: SessionInfo, claudeModels: List<ModelDescriptor>, geminiModels: List<EngineModel>): String =
-        if (isGemini(session)) Options.modelLabel(session.model, session.activeModel, asDescriptors(geminiModels))
+        if (isGemini(session)) Options.pill(session.model, session.activeModel, session.effort, asDescriptors(geminiModels))
         else Options.pill(session.model, session.activeModel, session.effort, claudeModels)
 
-    private fun asDescriptors(models: List<EngineModel>) = models.map { ModelDescriptor(it.value, it.displayName) }
+    private fun asDescriptors(models: List<EngineModel>) = models.map { ModelDescriptor(it.value, it.displayName, effortLevels = it.effortLevels) }
 
     /** One Gemini quota as Settings lists it. */
     data class QuotaLine(val text: String, val empty: Boolean)

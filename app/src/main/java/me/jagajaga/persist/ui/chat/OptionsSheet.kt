@@ -75,7 +75,7 @@ fun OptionsSheet(store: Store, session: SessionInfo, onDismiss: () -> Unit) {
         ) {
             error?.let { Text(it, style = Type.small.copy(color = Palette.error), modifier = Modifier.padding(horizontal = 20.dp)) }
 
-            val shown = Engines.sections(session, gemini)
+            val shown = Engines.sections(session, gemini, geminiModels)
             val onGemini = Engines.isGemini(session)
             if (shown.engine) {
                 // Which runs this chat's turns; the one taking over is told what happened meanwhile.
@@ -100,7 +100,9 @@ fun OptionsSheet(store: Store, session: SessionInfo, onDismiss: () -> Unit) {
 
             if (shown.effort) {
                 Section("Effort")
-                for (level in Options.effortChoices(models, session.model, session.effort)) {
+                val effortChoices = if (onGemini) Engines.geminiEffortChoices(session, geminiModels)
+                else Options.effortChoices(models, session.model, session.effort)
+                for (level in effortChoices) {
                     Choice(level.ifEmpty { "default" }, selected = level == (session.effort ?: "")) {
                         act { store.setSessionOptions(session.id, effort = level) }
                     }

@@ -38,8 +38,24 @@ class EnginesTest {
     }
 
     @Test
-    fun `a Gemini chat hides effort and the Claude account, and always shows the way back`() {
-        assertEquals(Engines.Sections(engine = true, effort = false, account = false), Engines.sections(chat("gemini"), signedIn))
+    fun `a Gemini chat hides the Claude account, always shows the way back, and shows effort per model`() {
+        val models = listOf(
+            EngineModel("gemini-4-neon", "Gemini 4 Neon", listOf("low", "medium", "high", "xhigh")),
+            EngineModel("gemini-4-carbon", "Gemini 4 Carbon", listOf("low", "medium", "high")),
+            EngineModel("gemini-pro-orchestrator", "Orchestrator (Carbon)", emptyList()),
+        )
+        // Default model inherits Neon's thinking levels.
+        assertEquals(Engines.Sections(engine = true, effort = true, account = false), Engines.sections(chat("gemini"), signedIn, models))
+        assertEquals(listOf("", "low", "medium", "high", "xhigh"), Engines.geminiEffortChoices(chat("gemini"), models))
+        // Carbon stops at high.
+        assertEquals(listOf("", "low", "medium", "high"), Engines.geminiEffortChoices(chat("gemini").copy(model = "gemini-4-carbon"), models))
+        // Orchestrators manage thinking themselves: no Effort section.
+        val orch = chat("gemini").copy(model = "gemini-pro-orchestrator")
+        assertEquals(Engines.Sections(engine = true, effort = false, account = false), Engines.sections(orch, signedIn, models))
+        assertEquals(emptyList<String>(), Engines.geminiEffortChoices(orch, models))
+        // Older servers send flat models without effortLevels: Effort stays hidden.
+        val legacy = listOf(EngineModel("gemini-4-neon-high", "Gemini 4 Neon (High)"))
+        assertEquals(Engines.Sections(engine = true, effort = false, account = false), Engines.sections(chat("gemini"), signedIn, legacy))
         // Signed out since: the engine choice stays, to move the chat back to Claude.
         assertEquals(Engines.Sections(engine = true, effort = false, account = false), Engines.sections(chat("gemini"), signedOut))
     }
@@ -64,14 +80,23 @@ class EnginesTest {
     }
 
     @Test
-    fun `a Gemini chat's model list and pill come from Gemini's models, with no effort`() {
-        val gm = listOf(EngineModel("gemini-3-pro", "Gemini 3 Pro"), EngineModel("gemini-3-flash", "Gemini 3 Flash"))
-        assertEquals(listOf("", "gemini-3-pro", "gemini-3-flash"), Engines.geminiModelChoices(gm, null, null).map { it.first })
+    fun `a Gemini chat's model list and pill come from Gemini's models, with effort when set`() {
+        val gm = listOf(
+            EngineModel("gemini-4-neon", "Gemini 4 Neon", listOf("low", "medium", "high", "xhigh")),
+            EngineModel("gemini-4-carbon", "Gemini 4 Carbon", listOf("low", "medium", "high")),
+        )
+        assertEquals(listOf("", "gemini-4-neon", "gemini-4-carbon"), Engines.geminiModelChoices(gm, null, null).map { it.first })
         val claude = listOf(ModelDescriptor("opus", "Opus 5.5"))
-        val g = chat("gemini").copy(model = "gemini-3-flash", effort = "high")
-        assertEquals("Gemini 3 Flash", Engines.pill(g, claude, gm))
+        val g = chat("gemini").copy(model = "gemini-4-carbon", effort = "high")
+        assertEquals("Gemini 4 Carbon · high", Engines.pill(g, claude, gm))
+        assertEquals("Gemini 4 Carbon", Engines.pill(g.copy(effort = null), claude, gm))
         val c = chat("claude").copy(model = "opus", effort = "high")
         assertEquals("Opus 5.5 · high", Engines.pill(c, claude, gm))
+        // Both new and legacy EngineModel JSON shapes deserialize cleanly.
+        val decoded = json.decodeFromString(EngineModel.serializer(), """{"value":"gemini-4-neon","displayName":"Gemini 4 Neon","effortLevels":["low","high"]}""")
+        assertEquals(listOf("low", "high"), decoded.effortLevels)
+        val oldDecoded = json.decodeFromString(EngineModel.serializer(), """{"value":"gemini-4-neon-high","displayName":"Gemini 4 Neon (High)"}""")
+        assertNull(oldDecoded.effortLevels)
     }
 
     @Test

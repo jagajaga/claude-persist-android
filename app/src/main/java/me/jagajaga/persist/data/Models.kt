@@ -217,7 +217,11 @@ data class AccountInfo(
 
 /** One Gemini model as Antigravity lists it (EngineModel in protocol.ts). */
 @Serializable
-data class EngineModel(val value: String, val displayName: String = value)
+data class EngineModel(
+    val value: String,
+    val displayName: String = value,
+    val effortLevels: List<String>? = null,
+)
 
 /** One quota Antigravity reports (GeminiQuota in protocol.ts). Unlike Claude's windows, it counts what is LEFT. */
 @Serializable
