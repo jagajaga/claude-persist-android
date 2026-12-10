@@ -1115,7 +1115,7 @@ private fun Composer(
     // The same three parts in both layouts, so the board's composer is the chat's, only shorter.
     val field: @Composable (Modifier) -> Unit = { modifier ->
         Box(modifier.heightIn(min = 28.dp, max = 220.dp), contentAlignment = Alignment.CenterStart) {
-            if (text.isEmpty()) Text(if (replying) "Reply…" else if (oneLine) "Message the main agent…" else "Message Claude…", style = Type.body.copy(color = Palette.faint))
+            if (text.isEmpty()) Text(Engines.placeholder(session, replying, oneLine), style = Type.body.copy(color = Palette.faint))
             BasicTextField(
                 state = textState,
                 textStyle = Type.body,

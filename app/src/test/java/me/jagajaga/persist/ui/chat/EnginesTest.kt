@@ -116,4 +116,16 @@ class EnginesTest {
         assertFalse(Engines.offerContinue(notice, chat(null)))
         assertEquals("Continue on Claude", Engines.continueLabel("claude"))
     }
+
+    @Test
+    fun `the composer asks for a message to the engine the chat runs on`() {
+        assertEquals("Message Gemini…", Engines.placeholder(chat("gemini"), replying = false, oneLine = false))
+        assertEquals("Message Claude…", Engines.placeholder(chat("claude"), replying = false, oneLine = false))
+        assertEquals("Message Claude…", Engines.placeholder(chat(null), replying = false, oneLine = false))
+        assertEquals("Message Claude…", Engines.placeholder(null, replying = false, oneLine = false))
+        // A reply and the board's one-line composer say what they always said.
+        assertEquals("Reply…", Engines.placeholder(chat("gemini"), replying = true, oneLine = false))
+        assertEquals("Message the main agent…", Engines.placeholder(chat("gemini"), replying = false, oneLine = true))
+    }
+
 }

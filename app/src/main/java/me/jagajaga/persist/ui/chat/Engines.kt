@@ -32,6 +32,14 @@ object Engines {
     /** The button's words for an offer to carry on with [engine]. */
     fun continueLabel(engine: String): String = if (engine == GEMINI) "Continue on Gemini" else "Continue on Claude"
 
+    /** The empty composer's hint: who the message goes to. */
+    fun placeholder(session: SessionInfo?, replying: Boolean, oneLine: Boolean): String = when {
+        replying -> "Reply…"
+        oneLine -> "Message the main agent…"
+        isGemini(session) -> "Message Gemini…"
+        else -> "Message Claude…"
+    }
+
 
     /** Which parts of the options sheet show for this chat. */
     data class Sections(val engine: Boolean, val effort: Boolean, val account: Boolean)
