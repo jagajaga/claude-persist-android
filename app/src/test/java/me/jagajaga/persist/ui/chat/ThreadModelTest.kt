@@ -251,7 +251,7 @@ class ThreadModelTest {
         ).map { it as ThreadItem.Notice }
         assertEquals(false, items[0].error)
         assertEquals(null, items[0].continueOn)
-        assertTrue(items[0].text, items[0].text.endsWith(" — not waited for: the chat moved to Gemini."))
+        assertTrue(items[0].text, items[0].text.endsWith(" Not waited for: the chat moved to Gemini."))
         assertEquals("Now on Gemini.", items[1].text)
     }
 
@@ -288,13 +288,14 @@ class ThreadModelTest {
 
     @Test
     fun `instants in a notice read as the phone's clock, the way resets do`() {
-        assertEquals("sent at today 04:43 — fine", ThreadModel.localTimes("sent at 2026-12-10T04:43:36.985Z — fine", now, utc))
+        assertEquals("sent today 04:43 — fine", ThreadModel.localTimes("sent at 2026-12-10T04:43:36.985Z — fine", now, utc))
+        assertEquals("until tomorrow 11:00", ThreadModel.localTimes("until 2026-12-11T11:00:00Z", now, utc))
         assertEquals("tomorrow 11:00", ThreadModel.localTimes("2026-12-11T11:00:00Z", now, utc))
         assertEquals("Thu 28 Nov, 19:59", ThreadModel.localTimes("2024-11-28T19:59:00Z", now, utc))
         assertEquals("no time here", ThreadModel.localTimes("no time here", now, utc))
         val zoned = ThreadModel.localTimes("at 2026-12-10T04:43:36Z", now, java.time.ZoneId.of("Europe/Berlin"))
-        assertEquals("at today 05:43", zoned)
+        assertEquals("today 05:43", zoned)
         val built = ThreadModel.build(listOf(ev("""{"type":"status","status":"error","detail":"retry at 2026-12-10T04:43:36.985Z"}""")), emptyList(), now, utc)
-        assertEquals("retry at today 04:43", (built.single() as ThreadItem.Notice).text)
+        assertEquals("retry today 04:43", (built.single() as ThreadItem.Notice).text)
     }
 }

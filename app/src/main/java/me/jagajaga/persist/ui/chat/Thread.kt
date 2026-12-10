@@ -151,13 +151,16 @@ object ThreadModel {
         return if (last < 0) items else items.filterIndexed { i, it -> it !is ThreadItem.Thinking || i == last }
     }
 
-    /** An instant as the server writes it into a notice: 2026-12-10T04:36:34.422Z. */
-    private val ISO_INSTANT = Regex("""\b\d{4}-\d{2}-\d{2}T\d{2}:\d{2}(?::\d{2}(?:\.\d+)?)?Z\b""")
+    /**
+     * An instant as the server writes it into a notice, 2026-12-10T04:36:34.422Z,
+     * with the "at " before it: "sent at today 04:36" would read wrong.
+     */
+    private val ISO_INSTANT = Regex("""(\bat )?(\b\d{4}-\d{2}-\d{2}T\d{2}:\d{2}(?::\d{2}(?:\.\d+)?)?Z\b)""")
 
     /** Every instant in [text] as the phone's own clock reads it ("today 04:36"), as resets are shown. */
     fun localTimes(text: String, now: Long, zone: java.time.ZoneId): String =
         ISO_INSTANT.replace(text) { m ->
-            runCatching { Options.resetTime(java.time.Instant.parse(m.value).toEpochMilli(), now, zone) }.getOrDefault(m.value)
+            runCatching { Options.resetTime(java.time.Instant.parse(m.groupValues[2]).toEpochMilli(), now, zone) }.getOrDefault(m.value)
         }
 
     /** The line a chat gets when it moves to another engine: "Now on Gemini." / "Back on Claude.". */
@@ -170,10 +173,10 @@ object ThreadModel {
 
     /**
      * A wait the chat did not sit out: it moved to [engine] instead. No longer
-     * red, no longer offering the move, and saying why it never happened.
+     * red, no longer offering the move, and ending with why it never happened.
      */
     fun superseded(notice: ThreadItem.Notice, engine: String): ThreadItem.Notice =
-        notice.copy(text = "${notice.text} — not waited for: the chat moved to $engine.", error = false, continueOn = null)
+        notice.copy(text = "${notice.text.trimEnd()} Not waited for: the chat moved to $engine.", error = false, continueOn = null)
 
     fun build(
         events: List<JsonObject>,
