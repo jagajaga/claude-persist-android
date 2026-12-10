@@ -6,6 +6,8 @@ import androidx.compose.foundation.background
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.BoxWithConstraints
+import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
@@ -33,6 +35,7 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
 import kotlinx.coroutines.launch
 import me.jagajaga.persist.data.AccountInfo
@@ -79,7 +82,7 @@ fun OptionsSheet(store: Store, session: SessionInfo, onDismiss: () -> Unit) {
                 Section("Engine")
                 for (choice in Engines.engineChoices(gemini)) {
                     val current = if (onGemini) Engines.GEMINI else Engines.CLAUDE
-                    Choice(choice.label, selected = choice.value == current, note = choice.note, warn = choice.warn) {
+                    Choice(choice.label, selected = choice.value == current, note = choice.note, warn = choice.warn, noteError = choice.empty) {
                         if (choice.value != current && !choice.warn) act { store.setSessionEngine(session.id, choice.value) }
                     }
                 }
@@ -373,20 +376,32 @@ private fun Section(title: String) {
 }
 
 @Composable
-private fun Choice(label: String, selected: Boolean, note: String? = null, warn: Boolean = false, onClick: () -> Unit) {
-    Row(
-        Modifier
-            .fillMaxWidth()
-            .background(if (selected) Palette.accentSoft else Palette.surface)
-            .clickable(onClick = onClick)
-            .padding(horizontal = 20.dp, vertical = 11.dp),
-        verticalAlignment = Alignment.CenterVertically,
-    ) {
-        Text(if (selected) "✓" else "", style = Type.body.copy(color = Palette.accent), modifier = Modifier.width(22.dp))
-        Text(label, style = Type.body.copy(color = if (warn) Palette.warn else Palette.text), modifier = Modifier.weight(1f))
-        note?.let {
-            Spacer(Modifier.width(8.dp))
-            Text(it, style = Type.tiny)
+private fun Choice(label: String, selected: Boolean, note: String? = null, warn: Boolean = false, noteError: Boolean = false, onClick: () -> Unit) {
+    // The label keeps most of the row: a long note wraps within its own share
+    // instead of squeezing the label to a letter a line (or to nothing).
+    BoxWithConstraints(Modifier.fillMaxWidth()) {
+        val noteMax = maxWidth * NOTE_SHARE
+        Row(
+            Modifier
+                .fillMaxWidth()
+                .background(if (selected) Palette.accentSoft else Palette.surface)
+                .clickable(onClick = onClick)
+                .padding(horizontal = 20.dp, vertical = 11.dp),
+            verticalAlignment = Alignment.CenterVertically,
+        ) {
+            Text(if (selected) "✓" else "", style = Type.body.copy(color = Palette.accent), modifier = Modifier.width(22.dp))
+            Text(label, style = Type.body.copy(color = if (warn) Palette.warn else Palette.text), modifier = Modifier.weight(1f))
+            note?.let {
+                Spacer(Modifier.width(12.dp))
+                Text(
+                    it,
+                    style = Type.tiny.copy(color = if (noteError) Palette.error else Type.tiny.color, textAlign = TextAlign.End),
+                    modifier = Modifier.widthIn(max = noteMax),
+                )
+            }
         }
     }
 }
+
+/** At most this much of a choice row goes to its note. */
+private const val NOTE_SHARE = 0.42f

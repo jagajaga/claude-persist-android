@@ -63,7 +63,8 @@ object Engines {
         return Sections(engine = gemini || offerGemini(status), effort = !gemini, account = !gemini)
     }
 
-    data class EngineChoice(val value: String, val label: String, val note: String?, val warn: Boolean)
+    /** [empty]: the note is a quota with nothing left, shown in the error colour as in Settings. */
+    data class EngineChoice(val value: String, val label: String, val note: String?, val warn: Boolean, val empty: Boolean = false)
 
     /** Claude and Gemini, Gemini noting its tightest quota, or that it isn't signed in. */
     fun engineChoices(status: GeminiStatus?): List<EngineChoice> {
@@ -75,6 +76,7 @@ object Engines {
                 if (signedIn) "Gemini" else "Gemini — not signed in, see Settings",
                 if (signedIn) status?.let { tightest(it) } else null,
                 !signedIn,
+                signedIn && status?.let { exhausted(it) } == true,
             ),
         )
     }
@@ -108,6 +110,10 @@ object Engines {
     /** "5h 12% left": the quota nearest running out, for a short note. */
     fun tightest(status: GeminiStatus): String? =
         status.quotas.minByOrNull { it.remaining }?.let { q -> "${windowLabel(q.window)} ${q.remaining.coerceIn(0.0, 100.0).roundToInt()}% left" }
+
+    /** The tightest quota has nothing left, as Settings counts it (rounded, so 0.4% is empty too). */
+    fun exhausted(status: GeminiStatus): Boolean =
+        status.quotas.minByOrNull { it.remaining }?.let { it.remaining.coerceIn(0.0, 100.0).roundToInt() <= 0 } == true
 
     /** "Gemini Models" -> "Gemini", "Claude and GPT models" -> "Claude and GPT". */
     fun groupLabel(group: String): String = group.trim().replace(Regex("\\s+models$", RegexOption.IGNORE_CASE), "").ifEmpty { "Gemini" }

@@ -140,4 +140,15 @@ class EnginesTest {
         assertNull(Engines.listModel(chat("gemini"), models))
     }
 
+    @Test
+    fun `a Gemini quota with nothing left is marked for the error colour in the engine choice`() {
+        fun gemini(vararg left: Double) =
+            Engines.engineChoices(signedIn.copy(quotas = left.map { GeminiQuota("Gemini Models", "Five Hour Limit", it) }))[1]
+        assertTrue(gemini(64.0, 0.0).empty)
+        assertTrue("0.4% rounds to 0, as Settings shows it", gemini(0.4).empty)
+        assertFalse(gemini(64.0, 1.0).empty)
+        assertFalse("no quotas read", gemini().empty)
+        assertFalse(Engines.engineChoices(signedIn.copy(quotas = listOf(GeminiQuota("Gemini Models", "Five Hour Limit", 0.0))))[0].empty)
+        assertFalse("not signed in: the warning says so, not the quota", Engines.engineChoices(signedOut.copy(quotas = listOf(GeminiQuota("Gemini Models", "Five Hour Limit", 0.0))))[1].empty)
+    }
 }
