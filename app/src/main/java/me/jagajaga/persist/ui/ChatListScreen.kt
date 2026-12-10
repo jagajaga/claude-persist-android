@@ -138,19 +138,6 @@ fun ChatListScreen(
     }
 }
 
-@Composable
-private fun Toggle(text: String, on: Boolean, onClick: () -> Unit) {
-    Text(
-        text,
-        style = Type.small.copy(color = if (on) Palette.surface else Palette.muted, fontWeight = FontWeight.Medium),
-        modifier = Modifier
-            .background(if (on) Palette.accent else Palette.surface, RoundedCornerShape(50))
-            .border(1.dp, if (on) Palette.accent else Palette.border, RoundedCornerShape(50))
-            .clickable(onClick = onClick)
-            .padding(horizontal = 12.dp, vertical = 5.dp),
-    )
-}
-
 @OptIn(ExperimentalFoundationApi::class)
 @Composable
 private fun ChatRow(session: SessionInfo, showFolder: Boolean, unread: Boolean, onMenu: () -> Unit, onClick: () -> Unit) {
@@ -165,7 +152,10 @@ private fun ChatRow(session: SessionInfo, showFolder: Boolean, unread: Boolean, 
         StatusDot(working = session.working, error = session.status == "error")
         Spacer(Modifier.width(12.dp))
         Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(2.dp)) {
-            Text(session.title, style = Type.title, maxLines = 1, overflow = TextOverflow.Ellipsis)
+            Row(verticalAlignment = Alignment.CenterVertically) {
+                Text(session.title, style = Type.title, maxLines = 1, overflow = TextOverflow.Ellipsis, modifier = Modifier.weight(1f, fill = false))
+                me.jagajaga.persist.ui.chat.Engines.tag(session)?.let { Spacer(Modifier.width(6.dp)); Badge(it, Palette.accent) }
+            }
             val model = session.activeModel ?: session.model
             Text(
                 listOfNotNull(

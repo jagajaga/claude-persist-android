@@ -63,7 +63,8 @@ sealed interface ThreadItem {
         val answers: Map<String, String>,
     ) : ThreadItem
     /** [signIn]: the account whose login failed ("default" for the default one), offered as a button. */
-    data class Notice(override val key: String, val text: String, val error: Boolean, val signIn: String? = null) : ThreadItem
+    /** [gemini]: the Claude accounts are at their limit and the chat can carry on on Gemini. */
+    data class Notice(override val key: String, val text: String, val error: Boolean, val signIn: String? = null, val gemini: Boolean = false) : ThreadItem
 }
 
 data class DiffLine(val sign: Char, val text: String)
@@ -234,9 +235,11 @@ object ThreadModel {
                 "status" -> {
                     val status = event.str("status")
                     val detail = event.str("detail")
-                    val signIn = if (event.str("action") == "signin") event.str("account") ?: "default" else null
-                    if (!detail.isNullOrBlank() && status == "error") items += ThreadItem.Notice(key, detail, true, signIn)
-                    else if (!detail.isNullOrBlank()) items += ThreadItem.Notice(key, detail, false)
+                    val action = event.str("action")
+                    val signIn = if (action == "signin") event.str("account") ?: "default" else null
+                    val gemini = action == "gemini"
+                    if (!detail.isNullOrBlank() && status == "error") items += ThreadItem.Notice(key, detail, true, signIn, gemini)
+                    else if (!detail.isNullOrBlank()) items += ThreadItem.Notice(key, detail, false, gemini = gemini)
                 }
             }
         }

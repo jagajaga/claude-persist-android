@@ -290,10 +290,12 @@ class Store(
         return info
     }
 
-    suspend fun createSession(cwd: String, title: String?): SessionInfo {
+    /** [engine] "gemini" starts it on Gemini; null leaves it to the server (Claude), as older servers expect. */
+    suspend fun createSession(cwd: String, title: String?, engine: String? = null): SessionInfo {
         val params = buildMap<String, JsonElement> {
             put("cwd", JsonPrimitive(cwd))
             if (!title.isNullOrBlank()) put("title", JsonPrimitive(title))
+            if (engine != null) put("engine", JsonPrimitive(engine))
         }
         val info = json.decodeFromJsonElement(SessionInfo.serializer(), gw.request("createSession", params)!!)
         _sessions.value = listOf(info) + _sessions.value.filter { it.id != info.id }
@@ -625,6 +627,62 @@ class Store(
         runCatching {
             _accounts.value = json.decodeFromJsonElement(ListSerializer(AccountInfo.serializer()), gw.request("listAccounts", waitForConnectionMs = 5_000)!!)
         }
+        refreshGemini()
+    }
+
+    // ---------------------------------------------------------------- Gemini (Antigravity)
+
+    private val _gemini = MutableStateFlow<GeminiStatus?>(null)
+    /** Antigravity on the server; null until known, and on a server without Gemini. */
+    val gemini: StateFlow<GeminiStatus?> = _gemini
+    private val _geminiModels = MutableStateFlow<List<EngineModel>>(emptyList())
+    val geminiModels: StateFlow<List<EngineModel>> = _geminiModels
+
+    /**
+     * Gemini's status, and its models when signed in. A server without the
+     * ops refuses them ("Unknown op"): Gemini is then simply not there, and
+     * every Gemini control stays hidden. A dropped connection keeps what was known.
+     */
+    suspend fun refreshGemini() {
+        try {
+            val status = json.decodeFromJsonElement(GeminiStatus.serializer(), gw.request("geminiStatus", waitForConnectionMs = 5_000)!!)
+            _gemini.value = status
+        } catch (e: GatewayException) {
+            _gemini.value = null
+            return
+        } catch (e: kotlinx.coroutines.CancellationException) {
+            throw e
+        } catch (e: Exception) {
+            return
+        }
+        if (_gemini.value?.signedIn == true) runCatching {
+            _geminiModels.value = json.decodeFromJsonElement(ListSerializer(EngineModel.serializer()), gw.request("listGeminiModels", waitForConnectionMs = 5_000)!!)
+        }
+    }
+
+    /** Move a chat to the other engine; its next turn runs there. */
+    suspend fun setSessionEngine(sessionId: String, engine: String) {
+        val result = gw.request("setSessionEngine", mapOf("sessionId" to JsonPrimitive(sessionId), "engine" to JsonPrimitive(engine)))
+        result?.let { r ->
+            runCatching { json.decodeFromJsonElement(SessionInfo.serializer(), r) }.getOrNull()?.let { info ->
+                _sessions.value = _sessions.value.map { if (it.id == info.id) info else it }
+            }
+        }
+        refreshSessions()
+    }
+
+    suspend fun startGeminiLogin(): LoginStarted =
+        json.decodeFromJsonElement(LoginStarted.serializer(), gw.request("startGeminiLogin")!!)
+
+    /** The code Google showed (or the address it landed on). Throws when it is refused. */
+    suspend fun finishGeminiLogin(loginId: String, code: String): GeminiStatus {
+        val status = json.decodeFromJsonElement(
+            GeminiStatus.serializer(),
+            gw.request("finishGeminiLogin", mapOf("loginId" to JsonPrimitive(loginId), "code" to JsonPrimitive(code)), timeoutMs = 60_000)!!,
+        )
+        _gemini.value = status
+        refreshGemini()
+        return status
     }
 
     /** null leaves a setting alone; "" resets it to the default. */

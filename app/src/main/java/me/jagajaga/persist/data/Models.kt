@@ -25,6 +25,8 @@ data class SessionInfo(
     /** Its config dir; null for the default ~/.claude. */
     val accountDir: String? = null,
     val retryAt: Long? = null,
+    /** What runs its turns: "claude" or "gemini"; absent from older servers, which only run Claude. */
+    val engine: String? = null,
 ) {
     /** The main agent is in a turn, which is what Stop stops. */
     val running: Boolean get() = status == "running"
@@ -211,6 +213,32 @@ data class AccountInfo(
     val loginExpired: Boolean = false,
     /** The email this account is signed in as, when the server knows it. */
     val email: String? = null,
+)
+
+/** One Gemini model as Antigravity lists it (EngineModel in protocol.ts). */
+@Serializable
+data class EngineModel(val value: String, val displayName: String = value)
+
+/** One quota Antigravity reports (GeminiQuota in protocol.ts). Unlike Claude's windows, it counts what is LEFT. */
+@Serializable
+data class GeminiQuota(
+    /** "Gemini Models", "Claude and GPT models". */
+    val group: String = "",
+    /** "Weekly Limit", "Five Hour Limit". */
+    val window: String = "",
+    /** Percent left, 0..100. */
+    val remaining: Double = 0.0,
+    val resetsAt: Long? = null,
+)
+
+/** Antigravity on the server: installed, signed in, its quotas (GeminiStatus in protocol.ts). */
+@Serializable
+data class GeminiStatus(
+    val installed: Boolean = false,
+    val signedIn: Boolean = false,
+    val email: String? = null,
+    val quotas: List<GeminiQuota> = emptyList(),
+    val at: Long? = null,
 )
 
 @Serializable

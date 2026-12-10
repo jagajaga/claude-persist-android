@@ -1,0 +1,110 @@
+package me.jagajaga.persist.ui.chat
+
+import kotlinx.serialization.json.Json
+import me.jagajaga.persist.data.EngineModel
+import me.jagajaga.persist.data.GeminiQuota
+import me.jagajaga.persist.data.GeminiStatus
+import me.jagajaga.persist.data.ModelDescriptor
+import me.jagajaga.persist.data.SessionInfo
+import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
+import org.junit.Assert.assertNull
+import org.junit.Assert.assertTrue
+import org.junit.Test
+
+class EnginesTest {
+    private val json = Json { ignoreUnknownKeys = true; explicitNulls = false }
+    private fun chat(engine: String?) = SessionInfo("s", "t", "/srv/demo", engine = engine, model = null)
+    private val signedIn = GeminiStatus(installed = true, signedIn = true, email = "someone@example.com")
+    private val signedOut = GeminiStatus(installed = true, signedIn = false)
+    private val utc = java.time.ZoneId.of("UTC")
+    private val now = java.time.Instant.parse("2026-11-25T17:30:00Z").toEpochMilli()
+
+    @Test
+    fun `a chat from an older server, with no engine, is Claude and carries no marker`() {
+        val old = json.decodeFromString(SessionInfo.serializer(), """{"id":"a","title":"t","cwd":"/x"}""")
+        assertNull(old.engine)
+        assertFalse(Engines.isGemini(old))
+        assertNull(Engines.tag(old))
+        val gem = json.decodeFromString(SessionInfo.serializer(), """{"id":"a","title":"t","cwd":"/x","engine":"gemini"}""")
+        assertEquals("Gemini", Engines.tag(gem))
+    }
+
+    @Test
+    fun `a new chat is offered Gemini only once Antigravity is signed in`() {
+        assertTrue(Engines.offerGemini(signedIn))
+        assertFalse(Engines.offerGemini(signedOut))
+        assertFalse("a server without Gemini", Engines.offerGemini(null))
+    }
+
+    @Test
+    fun `a Gemini chat hides effort and the Claude account, and always shows the way back`() {
+        assertEquals(Engines.Sections(engine = true, effort = false, account = false), Engines.sections(chat("gemini"), signedIn))
+        // Signed out since: the engine choice stays, to move the chat back to Claude.
+        assertEquals(Engines.Sections(engine = true, effort = false, account = false), Engines.sections(chat("gemini"), signedOut))
+    }
+
+    @Test
+    fun `a Claude chat shows the engine choice only where Gemini can be picked`() {
+        assertEquals(Engines.Sections(engine = true, effort = true, account = true), Engines.sections(chat("claude"), signedIn))
+        assertEquals(Engines.Sections(engine = false, effort = true, account = true), Engines.sections(chat(null), signedOut))
+        assertEquals(Engines.Sections(engine = false, effort = true, account = true), Engines.sections(chat(null), null))
+    }
+
+    @Test
+    fun `the engine choices note Gemini's tightest quota, or that it is not signed in`() {
+        val status = signedIn.copy(quotas = listOf(GeminiQuota("Gemini Models", "Weekly Limit", 64.0), GeminiQuota("Gemini Models", "Five Hour Limit", 12.4)))
+        val choices = Engines.engineChoices(status)
+        assertEquals(listOf("claude", "gemini"), choices.map { it.value })
+        assertEquals("5h 12% left", choices[1].note)
+        assertFalse(choices[1].warn)
+        val out = Engines.engineChoices(signedOut)[1]
+        assertTrue(out.warn)
+        assertEquals("Gemini — not signed in, see Settings", out.label)
+    }
+
+    @Test
+    fun `a Gemini chat's model list and pill come from Gemini's models, with no effort`() {
+        val gm = listOf(EngineModel("gemini-3-pro", "Gemini 3 Pro"), EngineModel("gemini-3-flash", "Gemini 3 Flash"))
+        assertEquals(listOf("", "gemini-3-pro", "gemini-3-flash"), Engines.geminiModelChoices(gm, null, null).map { it.first })
+        val claude = listOf(ModelDescriptor("opus", "Opus 5.5"))
+        val g = chat("gemini").copy(model = "gemini-3-flash", effort = "high")
+        assertEquals("Gemini 3 Flash", Engines.pill(g, claude, gm))
+        val c = chat("claude").copy(model = "opus", effort = "high")
+        assertEquals("Opus 5.5 · high", Engines.pill(c, claude, gm))
+    }
+
+    @Test
+    fun `quota lines say what is left and when it resets, a past reset dropped`() {
+        val status = signedIn.copy(
+            quotas = listOf(
+                GeminiQuota("Gemini Models", "Five Hour Limit", 100.0, java.time.Instant.parse("2026-11-25T21:59:00Z").toEpochMilli()),
+                GeminiQuota("Gemini Models", "Weekly Limit", 53.4, java.time.Instant.parse("2026-11-26T10:59:00Z").toEpochMilli()),
+                GeminiQuota("Claude and GPT models", "Weekly Limit", 0.0, now - 1),
+            ),
+        )
+        assertEquals(
+            listOf(
+                Engines.QuotaLine("Gemini 5h 100% left · resets today 21:59", false),
+                Engines.QuotaLine("Gemini 7d 53% left · resets tomorrow 10:59", false),
+                Engines.QuotaLine("Claude and GPT 7d 0% left", true),
+            ),
+            Engines.quotaLines(status, now, utc),
+        )
+        assertEquals(emptyList<Engines.QuotaLine>(), Engines.quotaLines(null, now, utc))
+    }
+
+    @Test
+    fun `an unknown window keeps its own words`() {
+        assertEquals("Monthly Limit", Engines.windowLabel("Monthly Limit"))
+        assertEquals("Gemini", Engines.groupLabel(""))
+    }
+
+    @Test
+    fun `Continue on Gemini is offered on a limit notice until the chat is on Gemini`() {
+        val notice = ThreadItem.Notice("k", "All Claude accounts are at their limit", true, gemini = true)
+        assertTrue(Engines.offerContinue(notice, chat(null)))
+        assertFalse(Engines.offerContinue(notice, chat("gemini")))
+        assertFalse(Engines.offerContinue(notice.copy(gemini = false), chat(null)))
+    }
+}

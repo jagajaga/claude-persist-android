@@ -1,6 +1,7 @@
 package me.jagajaga.persist.ui.processes
 
 import androidx.compose.foundation.background
+import me.jagajaga.persist.ui.Badge
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
@@ -267,15 +268,6 @@ private fun Detail(label: String, value: String) {
         Text(label, style = Type.small, modifier = Modifier.width(110.dp))
         Text(value, style = Type.small.copy(color = Palette.text))
     }
-}
-
-@Composable
-private fun Badge(text: String, color: Color) {
-    Text(
-        text,
-        style = Type.tiny.copy(color = color, fontWeight = FontWeight.Medium),
-        modifier = Modifier.border(1.dp, color, RoundedCornerShape(4.dp)).padding(horizontal = 5.dp, vertical = 1.dp),
-    )
 }
 
 @Composable

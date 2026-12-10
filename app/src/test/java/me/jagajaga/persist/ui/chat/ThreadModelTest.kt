@@ -222,4 +222,18 @@ class ThreadModelTest {
         )
         assertEquals(listOf("blooper", "default", null), items.map { (it as ThreadItem.Notice).signIn })
     }
+
+    @Test
+    fun `a limit notice with action gemini offers Gemini, and nothing else does`() {
+        val items = ThreadModel.build(
+            listOf(
+                ev("""{"type":"status","status":"error","detail":"Every Claude account is at its limit","action":"gemini"}"""),
+                ev("""{"type":"status","status":"idle","detail":"Claude is at its limit","action":"gemini"}"""),
+                ev("""{"type":"status","status":"error","detail":"Not signed in","action":"signin"}"""),
+            ),
+            emptyList(),
+        )
+        assertEquals(listOf(true, true, false), items.map { (it as ThreadItem.Notice).gemini })
+        assertEquals(null, (items[0] as ThreadItem.Notice).signIn)
+    }
 }

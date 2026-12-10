@@ -4,6 +4,7 @@ import android.os.Bundle
 import android.webkit.CookieManager
 import androidx.activity.ComponentActivity
 import androidx.activity.compose.setContent
+import me.jagajaga.persist.ui.chat.Engines
 import androidx.activity.SystemBarStyle
 import androidx.activity.enableEdgeToEdge
 import android.graphics.Color as AndroidColor
@@ -306,7 +307,8 @@ private fun MainTabs(c: Container, nav: NavHostController, banner: @Composable (
                         onDelete = { s -> scope.launch { runCatching { c.store.delete(s.id) } } },
                         onNewHere = { s ->
                             scope.launch {
-                                runCatching { c.store.createSession(s.cwd, s.cwd.trimEnd('/').substringAfterLast('/') + "-") }
+                                // Another chat like this one: on Gemini too, when this one is.
+                                runCatching { c.store.createSession(s.cwd, s.cwd.trimEnd('/').substringAfterLast('/') + "-", s.engine?.takeIf { it == Engines.GEMINI }) }
                                     .onSuccess { info -> nav.navigate("chat/${info.id}") }
                                     .onFailure { toast(context, "Couldn't start a chat: ${it.message}") }
                             }
@@ -347,6 +349,12 @@ private fun NewChat(c: Container, nav: NavHostController) {
     var folder by remember { mutableStateOf<String?>(null) }
     var title by remember { mutableStateOf("") }
     var error by remember { mutableStateOf<String?>(null) }
+    // Claude unless Gemini is picked; Gemini is offered only once Antigravity is signed in on the server.
+    var engine by remember { mutableStateOf(Engines.CLAUDE) }
+    val gemini by c.store.gemini.collectAsState()
+    LaunchedEffect(Unit) { c.store.refreshGemini() }
+    val offerGemini = Engines.offerGemini(gemini)
+    val startOn = if (offerGemini && engine == Engines.GEMINI) Engines.GEMINI else null
     val scope = rememberCoroutineScope()
     val chosen = folder
     Column(Modifier.fillMaxSize().background(Palette.page)) {
@@ -355,6 +363,18 @@ private fun NewChat(c: Container, nav: NavHostController) {
                 Icon(Icons.AutoMirrored.Filled.ArrowBack, contentDescription = "Back")
             }
             Text(if (chosen == null) "New chat: choose its folder" else "New chat", style = Type.title.copy(fontWeight = FontWeight.SemiBold))
+        }
+        // Above both steps, so a folder made and started at once starts on the engine picked.
+        if (offerGemini) {
+            Row(
+                Modifier.padding(start = 16.dp, end = 16.dp, bottom = 8.dp),
+                horizontalArrangement = Arrangement.spacedBy(8.dp),
+                verticalAlignment = Alignment.CenterVertically,
+            ) {
+                Text("Runs on", style = Type.small)
+                me.jagajaga.persist.ui.Toggle("Claude", engine == Engines.CLAUDE) { engine = Engines.CLAUDE }
+                me.jagajaga.persist.ui.Toggle("Gemini", engine == Engines.GEMINI) { engine = Engines.GEMINI }
+            }
         }
         if (chosen == null) {
             // Named after its folder to start with, as the panel does: "blooper2.0-".
@@ -365,7 +385,7 @@ private fun NewChat(c: Container, nav: NavHostController) {
                 // A folder made for this chat: no second step, the chat starts in it at once.
                 startChatIn = { made ->
                     scope.launch {
-                        runCatching { c.store.createSession(made, made.trimEnd('/').substringAfterLast('/') + "-") }
+                        runCatching { c.store.createSession(made, made.trimEnd('/').substringAfterLast('/') + "-", startOn) }
                             .onSuccess { info -> nav.popBackStack(); nav.navigate("chat/${info.id}") }
                             .onFailure { folder = made; error = it.message }
                     }
@@ -379,7 +399,7 @@ private fun NewChat(c: Container, nav: NavHostController) {
                 Button(
                     onClick = {
                         scope.launch {
-                            runCatching { c.store.createSession(chosen, title) }
+                            runCatching { c.store.createSession(chosen, title, startOn) }
                                 .onSuccess { info ->
                                     nav.popBackStack()
                                     nav.navigate("chat/${info.id}")
@@ -411,6 +431,7 @@ private fun SettingsScreen(c: Container, nav: NavHostController) {
         OutlinedButton(onClick = { nav.navigate("login") }) { Text("Log in again") }
         NotifySection(c)
         AccountsSection(c)
+        GeminiSection(c)
         UpdateSection(c)
         OutlinedButton(onClick = {
             CookieManager.getInstance().removeAllCookies(null)
@@ -467,6 +488,39 @@ private fun AccountsSection(c: Container) {
     }
     signIn?.let { name -> me.jagajaga.persist.ui.chat.SignInDialog(c.store, onDone = { signIn = null; refreshAfter = true }, account = name) }
     token?.let { name -> me.jagajaga.persist.ui.chat.SignInDialog(c.store, onDone = { token = null }, account = name, forToken = true) }
+}
+
+/**
+ * Gemini, through Antigravity on the server: signed in or not, its quotas,
+ * and signing in. Not shown at all on a server without Gemini.
+ */
+@Composable
+private fun GeminiSection(c: Container) {
+    val status by c.store.gemini.collectAsState()
+    var signIn by remember { mutableStateOf(false) }
+    val s = status ?: return
+    Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
+        Text("Gemini (Antigravity)", style = Type.small.copy(fontWeight = FontWeight.SemiBold))
+        Row(verticalAlignment = Alignment.CenterVertically) {
+            Column(Modifier.weight(1f)) {
+                s.email?.let { Text(it, style = Type.body, maxLines = 1, overflow = androidx.compose.ui.text.style.TextOverflow.Ellipsis) }
+                // What is left of each quota, and when it resets; one run out in red.
+                for (line in Engines.quotaLines(s, System.currentTimeMillis())) {
+                    Text(line.text, style = Type.tiny.copy(color = if (line.empty) Palette.error else Palette.muted))
+                }
+                Text(
+                    when {
+                        !s.installed -> "Antigravity isn't installed on the server"
+                        s.signedIn -> "Signed in"
+                        else -> "Not signed in"
+                    },
+                    style = Type.tiny.copy(color = if (s.signedIn) Palette.muted else Palette.error),
+                )
+            }
+            if (s.installed && !s.signedIn) TextButton(onClick = { signIn = true }) { Text("Sign in to Gemini") }
+        }
+    }
+    if (signIn) me.jagajaga.persist.ui.chat.GeminiSignInDialog(c.store, onDone = { signIn = false })
 }
 
 /**

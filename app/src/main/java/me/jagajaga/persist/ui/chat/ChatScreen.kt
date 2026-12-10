@@ -162,6 +162,7 @@ fun ChatFrame(
         banner()
         thread()
         val models by store.models.collectAsState()
+        val geminiModels by store.geminiModels.collectAsState()
         val allAgents by store.agents.collectAsState()
         // Where this chat is working, refreshed when it opens and as each turn ends.
         var places by remember(sessionId) { mutableStateOf<List<me.jagajaga.persist.data.WorkPlace>>(emptyList()) }
@@ -177,7 +178,7 @@ fun ChatFrame(
             replying = replying,
             ask = ask,
             onAsked = onAsked,
-            pill = session?.let { Options.pill(it.model, it.activeModel, it.effort, models) } ?: "Default",
+            pill = session?.let { Engines.pill(it, models, geminiModels) } ?: "Default",
             filesDir = store.outgoingFilesDir,
             contextFill = remember(events) { ThreadModel.contextFill(events) },
             agents = allAgents[sessionId].orEmpty(),
@@ -331,6 +332,9 @@ fun ChatThread(store: Store, sessionId: String, modifier: Modifier = Modifier) {
                     onRetry = store::retry,
                     onDiscard = store::discard,
                     onSignIn = { signInTo = it },
+                    onContinueOnGemini = if (item is ThreadItem.Notice && Engines.offerContinue(item, session)) {
+                        { scope.launch { runCatching { store.setSessionEngine(sessionId, Engines.GEMINI) }.onFailure { e -> android.widget.Toast.makeText(appContext, "Couldn't move to Gemini: ${e.message}", android.widget.Toast.LENGTH_LONG).show() } } }
+                    } else null,
                 )
             }
             if (thinking.isNotBlank()) item(key = "thinking-live") { ThinkingCard(thinking, live = true, agent = null, key = "thinking-live") }
@@ -355,6 +359,8 @@ fun ThreadItemView(
     onRetry: (clientMessageId: String) -> Unit = {},
     onDiscard: (clientMessageId: String) -> Unit = {},
     onSignIn: (account: String) -> Unit = {},
+    /** Null where moving the chat to Gemini isn't on offer (it is there already, or this isn't a chat). */
+    onContinueOnGemini: (() -> Unit)? = null,
 ) {
     when (item) {
         is ThreadItem.User -> UserBubble(item, onRetry, onDiscard)
@@ -368,17 +374,25 @@ fun ThreadItemView(
             Text(item.text, style = Type.small.copy(color = if (item.error) Palette.error else Palette.muted))
             // A login that failed: sign in again right here, as the panel offers.
             item.signIn?.let { account ->
-                Text(
-                    if (account == "default") "Sign in to Claude" else "Sign in to $account",
-                    style = Type.small.copy(color = Color.White, fontWeight = FontWeight.SemiBold),
-                    modifier = Modifier
-                        .background(Palette.accent, RoundedCornerShape(50))
-                        .clickable { onSignIn(account) }
-                        .padding(horizontal = 16.dp, vertical = 10.dp),
-                )
+                NoticeButton(if (account == "default") "Sign in to Claude" else "Sign in to $account") { onSignIn(account) }
             }
+            // The Claude accounts are at their limit: carry on on Gemini.
+            if (onContinueOnGemini != null && item.gemini) NoticeButton("Continue on Gemini", onContinueOnGemini)
         }
     }
+}
+
+/** What a notice offers to do about itself, as one pill. */
+@Composable
+private fun NoticeButton(text: String, onClick: () -> Unit) {
+    Text(
+        text,
+        style = Type.small.copy(color = Color.White, fontWeight = FontWeight.SemiBold),
+        modifier = Modifier
+            .background(Palette.accent, RoundedCornerShape(50))
+            .clickable(onClick = onClick)
+            .padding(horizontal = 16.dp, vertical = 10.dp),
+    )
 }
 
 @Composable
@@ -437,7 +451,10 @@ private fun TopBar(session: SessionInfo?, tasks: Boolean, decisions: Int, onView
     ) {
         IconButton(onClick = onBack) { Icon(Icons.AutoMirrored.Filled.ArrowBack, contentDescription = "Back") }
         Column(Modifier.weight(1f)) {
-            Text(session?.title ?: "", style = Type.title.copy(fontWeight = FontWeight.Medium), maxLines = 1, overflow = TextOverflow.Ellipsis)
+            Row(verticalAlignment = Alignment.CenterVertically) {
+                Text(session?.title ?: "", style = Type.title.copy(fontWeight = FontWeight.Medium), maxLines = 1, overflow = TextOverflow.Ellipsis, modifier = Modifier.weight(1f, fill = false))
+                session?.let { Engines.tag(it) }?.let { androidx.compose.foundation.layout.Spacer(Modifier.width(6.dp)); me.jagajaga.persist.ui.Badge(it, Palette.accent) }
+            }
             // The folder: tap to move the chat somewhere else.
             Text(
                 (session?.cwd ?: "") + "  ✎",

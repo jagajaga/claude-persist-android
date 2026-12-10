@@ -2,6 +2,8 @@ package me.jagajaga.persist.ui
 
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.foundation.background
+import androidx.compose.foundation.border
+import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
@@ -100,6 +102,30 @@ fun ConnectionBanner(
             )
         }
     }
+}
+
+/** A word marking what kind of thing something is: "orphan" on a process, "Gemini" on a chat. */
+@Composable
+fun Badge(text: String, color: Color) {
+    Text(
+        text,
+        style = Type.tiny.copy(color = color, fontWeight = FontWeight.Medium),
+        modifier = Modifier.border(1.dp, color, RoundedCornerShape(4.dp)).padding(horizontal = 5.dp, vertical = 1.dp),
+    )
+}
+
+/** One of a few choices as a pill: filled when on. */
+@Composable
+fun Toggle(text: String, on: Boolean, onClick: () -> Unit) {
+    Text(
+        text,
+        style = Type.small.copy(color = if (on) Palette.surface else Palette.muted, fontWeight = FontWeight.Medium),
+        modifier = Modifier
+            .background(if (on) Palette.accent else Palette.surface, RoundedCornerShape(50))
+            .border(1.dp, if (on) Palette.accent else Palette.border, RoundedCornerShape(50))
+            .clickable(onClick = onClick)
+            .padding(horizontal = 12.dp, vertical = 5.dp),
+    )
 }
 
 /** Green when idle and done, pulsing blue while working, red on error. */
