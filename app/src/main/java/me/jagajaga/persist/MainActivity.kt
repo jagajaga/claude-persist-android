@@ -629,8 +629,8 @@ private fun NotifySection(c: Container) {
     }
     Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
         Text("Notifications", style = Type.small.copy(fontWeight = FontWeight.SemiBold))
-        NotifyRow("When Claude needs me", "A permission to allow (\"Allow Bash?\") or a question to answer", needsMe) { want -> switch(want) { needsMe = it } }
-        NotifyRow("When a turn finishes", "With the first line of what Claude did", done) { want -> switch(want) { done = it } }
+        NotifyRow("When a chat needs me", "A permission to allow (\"Allow Bash?\") or a question to answer", needsMe) { want -> switch(want) { needsMe = it } }
+        NotifyRow("When a turn finishes", "With the first line of what it did", done) { want -> switch(want) { done = it } }
         if (needsMe || done) {
             Text(
                 if (c.settings.pushActive) "Delivered by Google, so they arrive with the app closed and nothing stays running."

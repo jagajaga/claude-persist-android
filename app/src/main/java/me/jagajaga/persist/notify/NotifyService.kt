@@ -40,7 +40,7 @@ class NotifyService : Service() {
         val ongoing = NotificationCompat.Builder(this, Notifications.CONNECTION)
             .setSmallIcon(R.drawable.ic_notify)
             .setContentTitle("Following your chats")
-            .setContentText("You'll hear when Claude needs you or finishes")
+            .setContentText("You'll hear when a chat needs you or finishes")
             .setOngoing(true)
             .setSilent(true)
             .setContentIntent(Notifications.openApp(this, null))
@@ -93,7 +93,7 @@ object Notifications {
 
     fun channels(context: Context) {
         val nm = context.getSystemService(NotificationManager::class.java)
-        nm.createNotificationChannel(NotificationChannel(NotifyRules.ATTENTION, "Claude needs you", NotificationManager.IMPORTANCE_HIGH).apply {
+        nm.createNotificationChannel(NotificationChannel(NotifyRules.ATTENTION, "A chat needs you", NotificationManager.IMPORTANCE_HIGH).apply {
             description = "Permission requests and questions"
         })
         nm.createNotificationChannel(NotificationChannel(NotifyRules.DONE, "Turn finished", NotificationManager.IMPORTANCE_DEFAULT).apply {
@@ -152,8 +152,8 @@ object Notifications {
             answered(context, sessionId, requestId)
             return
         }
-        val title = c.store.sessions.value.firstOrNull { it.id == sessionId }?.title ?: ""
-        val notice = NotifyRules.notice(title, event) ?: return
+        val session = c.store.sessions.value.firstOrNull { it.id == sessionId }
+        val notice = NotifyRules.notice(session?.title ?: "", event, session?.engine) ?: return
         post(context, sessionId, notice)
     }
 

@@ -276,18 +276,21 @@ object BoardWords {
         else -> "changed"
     }
 
-    /** What an agent is doing, from the tool it used last. */
-    fun doing(tool: String?): String = when {
-        tool == null -> "Starting"
-        tool == "Bash" || tool == "BashOutput" || tool == "Monitor" -> "Running a command"
-        tool == "Edit" || tool == "MultiEdit" || tool == "Write" || tool == "NotebookEdit" -> "Editing a file"
-        tool == "Read" -> "Reading a file"
-        tool == "Grep" || tool == "Glob" || tool == "ToolSearch" -> "Searching"
-        tool == "WebFetch" || tool == "WebSearch" -> "Looking online"
-        tool == "Agent" || tool == "Task" -> "Working with another agent"
-        tool == "Skill" -> "Reading instructions"
-        tool.startsWith("mcp__") -> "Using " + tool.removePrefix("mcp__").substringBefore("__").replace('_', ' ')
-        else -> "Using $tool"
+    /** What an agent is doing, from the tool it used last -- Claude's or Antigravity's. */
+    fun doing(lastTool: String?): String {
+        val tool = lastTool?.let(ToolNames::claude)
+        return when {
+            tool == null -> "Starting"
+            tool == "Bash" || tool == "BashOutput" || tool == "Monitor" -> "Running a command"
+            tool == "Edit" || tool == "MultiEdit" || tool == "Write" || tool == "NotebookEdit" -> "Editing a file"
+            tool == "Read" -> "Reading a file"
+            tool == "Grep" || tool == "Glob" || tool == "ToolSearch" -> "Searching"
+            tool == "WebFetch" || tool == "WebSearch" -> "Looking online"
+            tool == "Agent" || tool == "Task" -> "Working with another agent"
+            tool == "Skill" -> "Reading instructions"
+            tool.startsWith("mcp__") -> "Using " + tool.removePrefix("mcp__").substringBefore("__").replace('_', ' ')
+            else -> "Using $tool"
+        }
     }
 
     fun steps(n: Int): String = if (n == 1) "1 step" else "$n steps"

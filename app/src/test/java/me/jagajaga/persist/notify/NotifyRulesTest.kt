@@ -38,4 +38,31 @@ class NotifyRulesTest {
             assertNull(type, NotifyRules.notice("c", ev("""{"type":"$type","text":"x"}""")))
         }
     }
+
+    @Test
+    fun `Gemini sessions use Gemini fallbacks and Antigravity tool details`() {
+        val perm = NotifyRules.notice(
+            "",
+            ev("""{"type":"permission_request","requestId":"r","toolName":"run_command","input":{"WaitMsBeforeAsync":5000,"CommandLine":"rm -rf build"}}"""),
+            engine = "gemini",
+        )!!
+        assertEquals(NotifyRules.ATTENTION, perm.channel)
+        assertEquals("Gemini", perm.title)
+        assertEquals("Allow run_command? rm -rf build", perm.text)
+
+        val q = NotifyRules.notice(
+            "",
+            ev("""{"type":"question_request","requestId":"r","questions":[]}"""),
+            engine = "gemini",
+        )!!
+        assertEquals("Gemini", q.title)
+        assertEquals("Gemini asked you a question", q.text)
+
+        val claudeQ = NotifyRules.notice(
+            "",
+            ev("""{"type":"question_request","requestId":"r","questions":[]}"""),
+        )!!
+        assertEquals("Claude", claudeQ.title)
+        assertEquals("Claude asked you a question", claudeQ.text)
+    }
 }

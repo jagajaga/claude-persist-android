@@ -144,6 +144,9 @@ class BoardTest {
     @Test
     fun `agents are described in plain words`() {
         assertEquals("Running a command", BoardWords.doing("Bash"))
+        assertEquals("Running a command", BoardWords.doing("run_command"))
+        assertEquals("Editing a file", BoardWords.doing("WriteFile"))
+        assertEquals("Using list_dir", BoardWords.doing("list_dir"))
         assertEquals("Using figma", BoardWords.doing("mcp__figma__get_screenshot"))
         assertEquals("Starting", BoardWords.doing(null))
         assertEquals(listOf("under 1 min", "6 min", "1 h", "1 h 5 min"), listOf(-5_000L, 6 * 60_000L, 3_600_000L, 3_900_000L).map(BoardWords::lasted))

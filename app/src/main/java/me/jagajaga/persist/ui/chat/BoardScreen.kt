@@ -727,7 +727,7 @@ private fun WorkPills(task: BoardTask, view: TaskView, agents: Int) {
     if (agents > 0) AgentCount(agents, gap)
     if (view.work.main) WorkPill(Icons.Outlined.Person, null, "Main agent working", gap)
     if (view.work.commands > 0) CommandCount(view.work.commands, gap)
-    if (!task.done && task.outside != null) WorkPill(Icons.Outlined.Dns, null, "A job outside Claude", gap)
+    if (!task.done && task.outside != null) WorkPill(Icons.Outlined.Dns, null, "A job outside this chat", gap)
 }
 
 /**
@@ -831,7 +831,7 @@ private fun OutsideJob(what: String, checkedAt: Long?) {
     Spacer(Modifier.fillMaxWidth().height(1.dp).background(HAIRLINE))
     Column(Modifier.fillMaxWidth().padding(vertical = 5.dp)) {
         Text(what, style = Type.body)
-        Text("Outside Claude" + (checkedAt?.let { " · last checked ${moment(it)}" } ?: ""), style = Type.small)
+        Text("Outside this chat" + (checkedAt?.let { " · last checked ${moment(it)}" } ?: ""), style = Type.small)
     }
 }
 

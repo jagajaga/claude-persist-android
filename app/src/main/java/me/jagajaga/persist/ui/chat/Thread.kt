@@ -10,6 +10,7 @@ import kotlinx.serialization.json.doubleOrNull
 import kotlinx.serialization.json.jsonPrimitive
 import kotlinx.serialization.json.longOrNull
 import me.jagajaga.persist.data.OutgoingMessage
+import me.jagajaga.persist.data.ToolNames
 import me.jagajaga.persist.ui.viewer.FileKind
 import me.jagajaga.persist.ui.viewer.Links
 
@@ -80,24 +81,41 @@ data class Q(val question: String, val header: String, val multiSelect: Boolean,
 object ThreadModel {
     private fun JsonObject.str(key: String): String? = (this[key] as? JsonPrimitive)?.contentOrNull
 
+    /** The first of [keys] that holds some text: Claude's snake_case key, or Antigravity's PascalCase one. */
+    private fun JsonObject.firstText(vararg keys: String): String? =
+        keys.firstNotNullOfOrNull { key -> str(key)?.takeIf { it.isNotBlank() } }
+
+    private val FILE_TOOLS = setOf("Read", "Write", "Edit", "MultiEdit", "NotebookEdit")
+
+    /** A card about one file, which it can offer to open. */
+    fun opensFile(item: ThreadItem.Tool): Boolean = ToolNames.claude(item.name) in FILE_TOOLS && item.label.startsWith("/")
+
+    /** The model looking at a picture. */
+    fun readsImage(item: ThreadItem.Tool): Boolean =
+        ToolNames.claude(item.name) == "Read" && item.label.startsWith("/") && Links.kind(item.label) == FileKind.Image
+
     /**
      * The label a tool card shows after its name, as the panel shows it:
      * `Bash grep -rn ...`, `Read /path/to/file`, `Agent Map the app composer UI`.
+     * Antigravity's tools read the same, from their PascalCase inputs.
      */
     fun toolLabel(name: String, input: JsonElement?): String {
         val obj = input as? JsonObject ?: return ""
-        val preferred = when (name) {
-            "Bash" -> obj.str("command")
-            "Read", "Write", "Edit", "MultiEdit", "NotebookEdit" -> obj.str("file_path") ?: obj.str("notebook_path")
-            "Grep" -> obj.str("pattern")
-            "Glob" -> obj.str("pattern")
-            "WebFetch" -> obj.str("url")
-            "WebSearch" -> obj.str("query")
-            "Agent", "Task" -> obj.str("description")
+        val preferred = when (ToolNames.claude(name)) {
+            "Bash" -> obj.firstText("command", "CommandLine", "toolSummary")
+            "Read", "Write", "Edit", "MultiEdit", "NotebookEdit" ->
+                obj.firstText("file_path", "notebook_path", "Path", "AbsolutePath", "TargetFile", "path")
+            "Grep", "Glob" -> obj.firstText("pattern", "Query", "Pattern", "SearchDirectory", "SearchPath")
+            "WebFetch" -> obj.firstText("url", "Url")
+            "WebSearch" -> obj.firstText("query", "Query")
+            "Agent", "Task" -> obj.firstText("description", "Description", "Role", "Prompt")
             "TodoWrite" -> "update todos"
             else -> null
         }
-        val any = preferred ?: obj.values.firstNotNullOfOrNull { (it as? JsonPrimitive)?.contentOrNull }
+        // Only text falls back: a number or a flag (WaitMsBeforeAsync, Overwrite) says nothing.
+        val any = preferred ?: obj.values.firstNotNullOfOrNull {
+            (it as? JsonPrimitive)?.takeIf { p -> p.isString }?.content?.takeIf { s -> s.isNotBlank() }
+        }
         return (any ?: "").replace('\n', ' ').take(200)
     }
 
@@ -105,13 +123,14 @@ object ThreadModel {
     fun diffOf(name: String, input: JsonElement?): List<DiffLine>? {
         val obj = input as? JsonObject ?: return null
         fun lines(text: String?, sign: Char) = text?.split('\n')?.map { DiffLine(sign, it) } ?: emptyList()
-        return when (name) {
-            "Edit" -> lines(obj.str("old_string"), '-') + lines(obj.str("new_string"), '+')
-            "MultiEdit" -> (obj["edits"] as? JsonArray).orEmpty().flatMap { e ->
-                val edit = e as? JsonObject ?: return@flatMap emptyList()
-                lines(edit.str("old_string"), '-') + lines(edit.str("new_string"), '+') + DiffLine(' ', "")
-            }.dropLast(1)
-            "Write" -> lines(obj.str("content"), '+')
+        fun JsonObject.change() =
+            lines(str("old_string") ?: str("TargetContent"), '-') + lines(str("new_string") ?: str("ReplacementContent"), '+')
+        return when (ToolNames.claude(name)) {
+            "Edit", "MultiEdit" -> when (val chunks = (obj["edits"] ?: obj["ReplacementChunks"]) as? JsonArray) {
+                null -> obj.change()
+                else -> chunks.flatMap { e -> (e as? JsonObject)?.change()?.plus(DiffLine(' ', "")) ?: emptyList() }.dropLast(1)
+            }
+            "Write" -> lines(obj.str("content") ?: obj.str("Content") ?: obj.str("CodeContent"), '+')
             else -> null
         }?.takeIf { it.isNotEmpty() }
     }
@@ -343,7 +362,7 @@ object ThreadModel {
             }
             is ThreadItem.Assistant -> out += Links.mediaIn(item.text)
             is ThreadItem.Tool -> {
-                if (item.name == "Read" && item.label.startsWith("/") && isMedia(item.label)) out += item.label
+                if (ToolNames.claude(item.name) == "Read" && item.label.startsWith("/") && isMedia(item.label)) out += item.label
                 if (item.done) out += Links.mediaIn(item.input + "\n" + (item.result ?: ""), max = 4)
             }
             else -> {}

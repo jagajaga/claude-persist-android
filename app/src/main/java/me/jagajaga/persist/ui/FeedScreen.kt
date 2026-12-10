@@ -48,6 +48,7 @@ import androidx.compose.ui.unit.dp
 import kotlinx.coroutines.launch
 import me.jagajaga.persist.data.FeedItem
 import me.jagajaga.persist.data.Store
+import me.jagajaga.persist.ui.chat.Engines
 import me.jagajaga.persist.ui.chat.FeedEntry
 import me.jagajaga.persist.ui.chat.FeedModel
 import me.jagajaga.persist.ui.chat.ThreadItemView
@@ -65,8 +66,8 @@ fun FeedScreen(store: Store, items: List<FeedItem>, onOpen: (String) -> Unit) {
         onDispose { store.wantFeed(false) }
     }
     val sessions by store.sessions.collectAsState()
+    val byId = remember(sessions) { sessions.associateBy { it.id } }
     val titles = remember(sessions) { sessions.associate { it.id to it.title } }
-    val working = remember(sessions) { sessions.filter { it.working }.map { it.id }.toSet() }
     val entries = remember(items, titles) { FeedModel.build(items, titles) }
     val scope = rememberCoroutineScope()
     val listState = rememberLazyListState()
@@ -94,13 +95,17 @@ fun FeedScreen(store: Store, items: List<FeedItem>, onOpen: (String) -> Unit) {
         ) {
             items(entries, key = { it.key }) { entry ->
                 when (entry) {
-                    is FeedEntry.Header -> ChatHeader(
-                        entry,
-                        entry.sessionId in working,
-                        picked = entry.sessionId == replyTo,
-                        onPick = { replyTo = entry.sessionId },
-                        onOpen = { onOpen(entry.sessionId) },
-                    )
+                    is FeedEntry.Header -> {
+                        val session = byId[entry.sessionId]
+                        ChatHeader(
+                            entry,
+                            working = session?.working == true,
+                            gemini = Engines.isGemini(session),
+                            picked = entry.sessionId == replyTo,
+                            onPick = { replyTo = entry.sessionId },
+                            onOpen = { onOpen(entry.sessionId) },
+                        )
+                    }
                     is FeedEntry.Item -> {
                         val picked = entry.sessionId == replyTo
                         Box(
@@ -171,20 +176,27 @@ private fun ReplyBar(title: String, onCancel: () -> Unit, onSend: (String) -> Un
 
 /** Whose messages follow: tap the name to open that chat; tap a message to reply from here. */
 @Composable
-private fun ChatHeader(entry: FeedEntry.Header, working: Boolean, picked: Boolean, onPick: () -> Unit, onOpen: () -> Unit) {
+private fun ChatHeader(entry: FeedEntry.Header, working: Boolean, gemini: Boolean, picked: Boolean, onPick: () -> Unit, onOpen: () -> Unit) {
     Row(
         Modifier.fillMaxWidth().clickable(onClick = onOpen).padding(top = 8.dp, bottom = 2.dp),
         verticalAlignment = Alignment.CenterVertically,
     ) {
         StatusDot(working = working)
         Spacer(Modifier.width(8.dp))
-        Text(
-            entry.title.ifBlank { "Untitled chat" },
-            style = Type.small.copy(color = Palette.accent, fontWeight = if (picked) FontWeight.Bold else FontWeight.SemiBold),
-            maxLines = 1,
-            overflow = TextOverflow.Ellipsis,
-            modifier = Modifier.weight(1f),
-        )
+        Row(Modifier.weight(1f), verticalAlignment = Alignment.CenterVertically) {
+            Text(
+                entry.title.ifBlank { "Untitled chat" },
+                style = Type.small.copy(color = Palette.accent, fontWeight = if (picked) FontWeight.Bold else FontWeight.SemiBold),
+                maxLines = 1,
+                overflow = TextOverflow.Ellipsis,
+                modifier = Modifier.weight(1f, fill = false),
+            )
+            if (gemini) {
+                Spacer(Modifier.width(6.dp))
+                Badge("Gemini", Palette.accent)
+            }
+        }
+        Spacer(Modifier.width(6.dp))
         Text(clock(entry.ts), style = Type.tiny)
         Spacer(Modifier.width(6.dp))
         Text("Reply", style = Type.tiny.copy(color = if (picked) Palette.accent else Palette.muted, fontWeight = FontWeight.SemiBold), modifier = Modifier.clickable(onClick = onPick).padding(horizontal = 6.dp, vertical = 8.dp))

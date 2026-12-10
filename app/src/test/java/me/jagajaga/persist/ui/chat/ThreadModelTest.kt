@@ -5,6 +5,8 @@ import kotlinx.serialization.json.JsonObject
 import kotlinx.serialization.json.jsonObject
 import me.jagajaga.persist.data.OutgoingMessage
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
+import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
 import org.junit.Test
 
@@ -110,6 +112,60 @@ class ThreadModelTest {
         assertEquals("Map the app composer UI", label("Agent", """{"description":"Map the app composer UI","prompt":"..."}"""))
         assertEquals("needle", label("Grep", """{"pattern":"needle","path":"/x"}"""))
         assertEquals("one two", label("Bash", """{"command":"one\ntwo"}"""))
+    }
+
+    @Test
+    fun `Antigravity tools are labelled like Claude's, in either case style`() {
+        fun label(name: String, input: String) = ThreadModel.toolLabel(name, Json.parseToJsonElement(input))
+        assertEquals("ls -la", label("run_command", """{"WaitMsBeforeAsync":5000,"CommandLine":"ls -la","toolSummary":"List dir"}"""))
+        assertEquals("ls -la", label("RunCommand", """{"WaitMsBeforeAsync":5000,"CommandLine":"ls -la"}"""))
+        assertEquals("List dir", label("run_command", """{"WaitMsBeforeAsync":5000,"toolSummary":"List dir"}"""))
+        assertEquals("/tmp/a.txt", label("view_file", """{"StartLine":1,"AbsolutePath":"/tmp/a.txt"}"""))
+        assertEquals("/tmp/c.txt", label("write_file", """{"Overwrite":true,"Content":"hi","Path":"/tmp/c.txt"}"""))
+        assertEquals("/tmp/c.txt", label("WriteFile", """{"Overwrite":true,"Content":"hi","Path":"/tmp/c.txt"}"""))
+        assertEquals("/tmp/e.kt", label("replace_file_content", """{"AllowMultiple":false,"TargetFile":"/tmp/e.kt"}"""))
+        assertEquals("needle", label("grep_search", """{"Query":"needle","SearchPath":"/src"}"""))
+        assertEquals("*.kt", label("find_by_name", """{"Pattern":"*.kt","SearchDirectory":"/src"}"""))
+        assertEquals("compose pager", label("search_web", """{"query":"compose pager"}"""))
+        assertEquals("check it", label("invoke_subagent", """{"Prompt":"check it"}"""))
+        // A number or a flag is never the label.
+        assertEquals("", label("run_command", """{"WaitMsBeforeAsync":5000}"""))
+        assertEquals("", label("some_tool", """{"WaitMsBeforeAsync":5000,"Overwrite":true}"""))
+    }
+
+    @Test
+    fun `Antigravity writes and replacements show as diffs`() {
+        fun diff(name: String, input: String) = ThreadModel.diffOf(name, Json.parseToJsonElement(input))
+        assertEquals(listOf(DiffLine('+', "a"), DiffLine('+', "b")), diff("write_file", """{"Path":"/w/x","Content":"a\nb"}"""))
+        assertEquals(listOf(DiffLine('+', "a")), diff("WriteFile", """{"Path":"/w/x","Content":"a"}"""))
+        assertEquals(
+            listOf(DiffLine('-', "old"), DiffLine('+', "new")),
+            diff("replace_file_content", """{"TargetFile":"/w/x","TargetContent":"old","ReplacementContent":"new"}"""),
+        )
+        assertEquals(
+            listOf(DiffLine('-', "a"), DiffLine('+', "b"), DiffLine(' ', ""), DiffLine('-', "c"), DiffLine('+', "d")),
+            diff(
+                "multi_replace_file_content",
+                """{"TargetFile":"/w/x","ReplacementChunks":[{"TargetContent":"a","ReplacementContent":"b"},{"TargetContent":"c","ReplacementContent":"d"}]}""",
+            ),
+        )
+        assertNull(diff("run_command", """{"CommandLine":"ls"}"""))
+    }
+
+    @Test
+    fun `Antigravity reads show their pictures and offer the file`() {
+        fun tool(name: String, label: String) = ThreadItem.Tool("k", name, label, "{}", null, false, null)
+        assertTrue(ThreadModel.readsImage(tool("view_file", "/w/shot.png")))
+        assertTrue(ThreadModel.readsImage(tool("ReadFile", "/w/shot.png")))
+        assertFalse(ThreadModel.readsImage(tool("write_file", "/w/out.png")))
+        assertTrue(ThreadModel.opensFile(tool("write_file", "/w/out.txt")))
+        assertFalse(ThreadModel.opensFile(tool("run_command", "/w/script.sh")))
+
+        val events = listOf(
+            obj("""{"seq":1,"event":{"type":"tool_use","toolUseId":"t1","toolName":"read_file","input":{"Path":"/w/one.png"}}}"""),
+            obj("""{"seq":2,"event":{"type":"tool_use","toolUseId":"t2","toolName":"view_file","input":{"AbsolutePath":"/w/two.mp4"}}}"""),
+        )
+        assertEquals(listOf("/w/one.png", "/w/two.mp4"), ThreadModel.media(ThreadModel.build(events, emptyList())))
     }
 
     @Test

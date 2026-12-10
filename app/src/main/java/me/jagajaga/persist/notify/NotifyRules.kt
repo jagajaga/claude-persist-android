@@ -4,6 +4,7 @@ import kotlinx.serialization.json.JsonArray
 import kotlinx.serialization.json.JsonObject
 import kotlinx.serialization.json.JsonPrimitive
 import kotlinx.serialization.json.contentOrNull
+import me.jagajaga.persist.ui.chat.Engines
 import me.jagajaga.persist.ui.chat.ThreadModel
 
 /** Which events are worth a notification, and what it says. Kept apart from Android so it can be tested. */
@@ -16,13 +17,14 @@ object NotifyRules {
     private fun JsonObject.str(key: String) = (this[key] as? JsonPrimitive)?.contentOrNull
 
     /**
-     * Claude waiting on you is loud; a turn finishing is quiet. Nothing else
+     * An agent waiting on you is loud; a turn finishing is quiet. Nothing else
      * notifies -- a phone buzzing at every tool call would be switched off
      * within the hour.
      */
-    fun notice(chatTitle: String, stored: JsonObject): Notice? {
+    fun notice(chatTitle: String, stored: JsonObject, engine: String? = null): Notice? {
         val event = stored["event"] as? JsonObject ?: return null
-        val title = chatTitle.ifBlank { "Claude" }
+        val agent = if (engine == Engines.GEMINI) "Gemini" else "Claude"
+        val title = chatTitle.ifBlank { agent }
         return when (event.str("type")) {
             "permission_request" -> {
                 val tool = event.str("toolName") ?: "a tool"
@@ -30,8 +32,8 @@ object NotifyRules {
                 Notice(ATTENTION, title, "Allow $tool?" + if (detail.isNotBlank()) " $detail" else "")
             }
             "question_request" -> {
-                val q = ((event["questions"] as? JsonArray)?.firstOrNull() as? JsonObject)?.str("question")
-                Notice(ATTENTION, title, q ?: "Claude asked you a question")
+                val q = ((event["questions"] as? JsonArray)?.firstOrNull() as? JsonObject)?.str("question")?.takeIf { it.isNotBlank() }
+                Notice(ATTENTION, title, q ?: "$agent asked you a question")
             }
             "result" -> {
                 val summary = event.str("summary")?.lineSequence()?.firstOrNull { it.isNotBlank() }?.take(200)

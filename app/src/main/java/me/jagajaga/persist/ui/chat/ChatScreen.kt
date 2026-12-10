@@ -107,6 +107,7 @@ import me.jagajaga.persist.data.OutgoingImage
 import me.jagajaga.persist.data.SessionInfo
 import me.jagajaga.persist.data.SessionLog
 import me.jagajaga.persist.data.Store
+import me.jagajaga.persist.data.ToolNames
 import me.jagajaga.persist.ui.Palette
 import me.jagajaga.persist.ui.StatusDot
 import me.jagajaga.persist.ui.Type
@@ -197,10 +198,11 @@ fun ChatFrame(
         ) { text, images, files -> store.send(sessionId, text, images, files) } }
         if (optionsOpen && session != null) OptionsSheet(store, session) { optionsOpen = false }
         if (compactAsk) {
+            val engineName = if (Engines.isGemini(session)) "Gemini" else "Claude"
             androidx.compose.material3.AlertDialog(
                 onDismissRequest = { compactAsk = false },
                 title = { Text("Compact this conversation?") },
-                text = { Text("Claude summarises the conversation so far to free context. It runs as the next turn.", style = Type.body) },
+                text = { Text("$engineName summarises the conversation so far to free context. It runs as the next turn.", style = Type.body) },
                 confirmButton = { androidx.compose.material3.TextButton(onClick = { compactAsk = false; store.send(sessionId, "/compact") }) { Text("Compact") } },
                 dismissButton = { androidx.compose.material3.TextButton(onClick = { compactAsk = false }) { Text("Cancel") } },
             )
@@ -347,7 +349,7 @@ fun ChatThread(store: Store, sessionId: String, modifier: Modifier = Modifier) {
         }
         // Waiting on you: pinned above the input so it is never scrolled past.
         val waiting = remember(items) { ThreadModel.waiting(items) }
-        if (waiting.isNotEmpty()) WaitingBar(waiting) { index -> pinned = false; scope.launch { listState.animateScrollToItem(index + headerRows) } }
+        if (waiting.isNotEmpty()) WaitingBar(waiting, gemini = Engines.isGemini(session)) { index -> pinned = false; scope.launch { listState.animateScrollToItem(index + headerRows) } }
     }
 }
 
@@ -436,6 +438,7 @@ private fun ChatStrip(strip: List<SessionInfo>, current: String, onSelect: (Stri
                 StatusDot(working = s.working, error = s.status == "error")
                 Spacer(Modifier.width(6.dp))
                 Text(s.title, style = Type.tiny.copy(color = Palette.text), maxLines = 1, overflow = TextOverflow.Ellipsis, modifier = Modifier.widthIn(max = 170.dp))
+                Engines.tag(s)?.let { Spacer(Modifier.width(5.dp)); me.jagajaga.persist.ui.Badge(it, Palette.accent) }
                 // A finger-sized target, not just the glyph.
                 Box(Modifier.size(26.dp).clickable { onClose(s.id) }, contentAlignment = Alignment.Center) {
                     Text("✕", style = Type.tiny.copy(color = Palette.muted))
@@ -543,11 +546,11 @@ private fun PromptBar(text: String, prompts: List<Pair<Int, String>>, onJump: (I
 
 /** "? Allow Bash?  +1 more  Show": what is waiting on you, above the input. */
 @Composable
-private fun WaitingBar(waiting: List<Pair<Int, ThreadItem>>, onShow: (Int) -> Unit) {
+private fun WaitingBar(waiting: List<Pair<Int, ThreadItem>>, gemini: Boolean = false, onShow: (Int) -> Unit) {
     val (index, first) = waiting.first()
     val label = when (first) {
         is ThreadItem.Permission -> "Allow ${first.toolName}?"
-        is ThreadItem.Question -> first.questions.firstOrNull()?.question ?: "Claude asked a question"
+        is ThreadItem.Question -> first.questions.firstOrNull()?.question ?: if (gemini) "Gemini asked a question" else "Claude asked a question"
         else -> ""
     }
     Row(
@@ -794,8 +797,6 @@ private fun Chip(text: String, onClick: (() -> Unit)? = null) {
     )
 }
 
-private val FILE_TOOLS = setOf("Read", "Write", "Edit", "MultiEdit", "NotebookEdit")
-
 /** Like the panel's: dot, agent, bold tool name, the command or path in mono. Tap for detail. */
 /**
  * The frame of a card in the thread -- a tool call, a stretch of thinking:
@@ -860,9 +861,9 @@ private fun ToolCard(item: ThreadItem.Tool) {
             Text(item.name, style = Type.body.copy(fontWeight = FontWeight.SemiBold))
             Text(item.label, style = Type.code.copy(color = Palette.muted), maxLines = 1, overflow = TextOverflow.Ellipsis, modifier = Modifier.weight(1f))
         }
-        // Claude looking at a picture: show the picture. And whatever pictures
+        // The model looking at a picture: show the picture. And whatever pictures
         // or videos the call made or named -- a screenshot saved, a clip cut.
-        val readsImage = item.name == "Read" && item.label.startsWith("/") && Links.kind(item.label) == FileKind.Image
+        val readsImage = ThreadModel.readsImage(item)
         if (readsImage) {
             Spacer(Modifier.size(8.dp))
             ServerImage(item.label, maxHeight = 200.dp)
@@ -878,7 +879,7 @@ private fun ToolCard(item: ThreadItem.Tool) {
             }
         }
         if (open) {
-            if (item.name in FILE_TOOLS && item.label.startsWith("/")) {
+            if (ThreadModel.opensFile(item)) {
                 val uri = LocalUriHandler.current
                 Text(
                     "Open ${item.label.substringAfterLast('/')}",
@@ -888,7 +889,7 @@ private fun ToolCard(item: ThreadItem.Tool) {
             }
             Spacer(Modifier.size(8.dp))
             val diff = item.diff
-            if (diff != null) DiffBlock(if (item.name == "Write") "NEW" else "DIFF", diff) else DetailBlock("IN", item.input)
+            if (diff != null) DiffBlock(if (ToolNames.claude(item.name) == "Write") "NEW" else "DIFF", diff) else DetailBlock("IN", item.input)
             item.result?.let {
                 Spacer(Modifier.size(6.dp))
                 DetailBlock("OUT", it, error = item.isError)
