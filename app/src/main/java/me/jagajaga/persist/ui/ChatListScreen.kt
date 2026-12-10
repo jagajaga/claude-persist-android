@@ -167,6 +167,8 @@ private fun ChatRow(session: SessionInfo, showFolder: Boolean, unread: Boolean, 
                 maxLines = 1,
             )
         }
+        // A real gap: a long title (and its badge) must never run into the time.
+        Spacer(Modifier.width(10.dp))
         Column(horizontalAlignment = Alignment.End) {
             Text(ago(session.lastActivityAt), style = Type.tiny)
             if (unread) Text("●", style = Type.small.copy(color = Palette.error))
