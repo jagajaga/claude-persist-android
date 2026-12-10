@@ -332,8 +332,9 @@ fun ChatThread(store: Store, sessionId: String, modifier: Modifier = Modifier) {
                     onRetry = store::retry,
                     onDiscard = store::discard,
                     onSignIn = { signInTo = it },
-                    onContinueOnGemini = if (item is ThreadItem.Notice && Engines.offerContinue(item, session)) {
-                        { scope.launch { runCatching { store.setSessionEngine(sessionId, Engines.GEMINI) }.onFailure { e -> android.widget.Toast.makeText(appContext, "Couldn't move to Gemini: ${e.message}", android.widget.Toast.LENGTH_LONG).show() } } }
+                    onContinueOn = if (item is ThreadItem.Notice && Engines.offerContinue(item, session)) {
+                        val target = item.continueOn!!
+                        { scope.launch { runCatching { store.setSessionEngine(sessionId, target) }.onFailure { e -> android.widget.Toast.makeText(appContext, "Couldn't move the chat: ${e.message}", android.widget.Toast.LENGTH_LONG).show() } } }
                     } else null,
                 )
             }
@@ -360,7 +361,7 @@ fun ThreadItemView(
     onDiscard: (clientMessageId: String) -> Unit = {},
     onSignIn: (account: String) -> Unit = {},
     /** Null where moving the chat to Gemini isn't on offer (it is there already, or this isn't a chat). */
-    onContinueOnGemini: (() -> Unit)? = null,
+    onContinueOn: (() -> Unit)? = null,
 ) {
     when (item) {
         is ThreadItem.User -> UserBubble(item, onRetry, onDiscard)
@@ -376,8 +377,9 @@ fun ThreadItemView(
             item.signIn?.let { account ->
                 NoticeButton(if (account == "default") "Sign in to Claude" else "Sign in to $account") { onSignIn(account) }
             }
-            // The Claude accounts are at their limit: carry on on Gemini.
-            if (onContinueOnGemini != null && item.gemini) NoticeButton("Continue on Gemini", onContinueOnGemini)
+            // One engine is out: carry on with the other.
+            val target = item.continueOn
+            if (onContinueOn != null && target != null) NoticeButton(Engines.continueLabel(target), onContinueOn)
         }
     }
 }

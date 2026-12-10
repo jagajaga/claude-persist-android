@@ -102,9 +102,18 @@ class EnginesTest {
 
     @Test
     fun `Continue on Gemini is offered on a limit notice until the chat is on Gemini`() {
-        val notice = ThreadItem.Notice("k", "All Claude accounts are at their limit", true, gemini = true)
+        val notice = ThreadItem.Notice("k", "All Claude accounts are at their limit", true, continueOn = "gemini")
         assertTrue(Engines.offerContinue(notice, chat(null)))
         assertFalse(Engines.offerContinue(notice, chat("gemini")))
-        assertFalse(Engines.offerContinue(notice.copy(gemini = false), chat(null)))
+        assertFalse(Engines.offerContinue(notice.copy(continueOn = null), chat(null)))
+        assertEquals("Continue on Gemini", Engines.continueLabel("gemini"))
+    }
+
+    @Test
+    fun `Continue on Claude is offered while Gemini waits out its quota, until the chat is on Claude`() {
+        val notice = ThreadItem.Notice("k", "Gemini's quota is used up", true, continueOn = "claude")
+        assertTrue(Engines.offerContinue(notice, chat("gemini")))
+        assertFalse(Engines.offerContinue(notice, chat(null)))
+        assertEquals("Continue on Claude", Engines.continueLabel("claude"))
     }
 }

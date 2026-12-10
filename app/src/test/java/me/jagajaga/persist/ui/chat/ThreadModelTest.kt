@@ -233,7 +233,7 @@ class ThreadModelTest {
             ),
             emptyList(),
         )
-        assertEquals(listOf(true, true, false), items.map { (it as ThreadItem.Notice).gemini })
+        assertEquals(listOf("gemini", "gemini", null), items.map { (it as ThreadItem.Notice).continueOn })
         assertEquals(null, (items[0] as ThreadItem.Notice).signIn)
     }
 }

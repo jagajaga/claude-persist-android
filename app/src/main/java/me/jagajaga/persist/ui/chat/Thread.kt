@@ -63,8 +63,12 @@ sealed interface ThreadItem {
         val answers: Map<String, String>,
     ) : ThreadItem
     /** [signIn]: the account whose login failed ("default" for the default one), offered as a button. */
-    /** [gemini]: the Claude accounts are at their limit and the chat can carry on on Gemini. */
-    data class Notice(override val key: String, val text: String, val error: Boolean, val signIn: String? = null, val gemini: Boolean = false) : ThreadItem
+    /**
+     * [continueOn]: the engine this chat can carry on with ("gemini" when the
+     * Claude accounts are at their limit, "claude" when Gemini's quota is used
+     * up and a Claude account has room); null when nothing is offered.
+     */
+    data class Notice(override val key: String, val text: String, val error: Boolean, val signIn: String? = null, val continueOn: String? = null) : ThreadItem
 }
 
 data class DiffLine(val sign: Char, val text: String)
@@ -237,9 +241,9 @@ object ThreadModel {
                     val detail = event.str("detail")
                     val action = event.str("action")
                     val signIn = if (action == "signin") event.str("account") ?: "default" else null
-                    val gemini = action == "gemini"
-                    if (!detail.isNullOrBlank() && status == "error") items += ThreadItem.Notice(key, detail, true, signIn, gemini)
-                    else if (!detail.isNullOrBlank()) items += ThreadItem.Notice(key, detail, false, gemini = gemini)
+                    val continueOn = action?.takeIf { it == "gemini" || it == "claude" }
+                    if (!detail.isNullOrBlank() && status == "error") items += ThreadItem.Notice(key, detail, true, signIn, continueOn)
+                    else if (!detail.isNullOrBlank()) items += ThreadItem.Notice(key, detail, false, continueOn = continueOn)
                 }
             }
         }

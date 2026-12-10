@@ -23,8 +23,15 @@ object Engines {
     /** A new chat may start on Gemini only when Antigravity is signed in on the server. */
     fun offerGemini(status: GeminiStatus?): Boolean = status?.signedIn == true
 
-    /** A limit notice's "Continue on Gemini": offered until the chat is on Gemini. */
-    fun offerContinue(notice: ThreadItem.Notice, session: SessionInfo?): Boolean = notice.gemini && session != null && !isGemini(session)
+    /** A limit notice's "Continue on Gemini/Claude": offered until the chat is on that engine. */
+    fun offerContinue(notice: ThreadItem.Notice, session: SessionInfo?): Boolean {
+        val target = notice.continueOn ?: return false
+        return session != null && (if (isGemini(session)) GEMINI else CLAUDE) != target
+    }
+
+    /** The button's words for an offer to carry on with [engine]. */
+    fun continueLabel(engine: String): String = if (engine == GEMINI) "Continue on Gemini" else "Continue on Claude"
+
 
     /** Which parts of the options sheet show for this chat. */
     data class Sections(val engine: Boolean, val effort: Boolean, val account: Boolean)
