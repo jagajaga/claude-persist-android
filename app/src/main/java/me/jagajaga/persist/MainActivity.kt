@@ -77,6 +77,10 @@ import me.jagajaga.persist.ui.FilesScreen
 import me.jagajaga.persist.ui.LoginScreen
 import me.jagajaga.persist.ui.Palette
 import me.jagajaga.persist.ui.PersistTheme
+import me.jagajaga.persist.ui.ThemeChoice
+import androidx.compose.ui.graphics.toArgb
+import androidx.compose.ui.semantics.selected
+import androidx.compose.ui.semantics.semantics
 import me.jagajaga.persist.ui.StatsBar
 import me.jagajaga.persist.ui.StatsScreen
 import me.jagajaga.persist.ui.Type
@@ -85,20 +89,21 @@ import me.jagajaga.persist.ui.chat.ChatPager
 class MainActivity : ComponentActivity() {
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
-        // Dark icons, always: the app is light whatever the phone's own theme,
-        // and the default follows the phone, so in dark mode the clock, battery
-        // and signal were drawn white on this white bar.
-        enableEdgeToEdge(
-            statusBarStyle = SystemBarStyle.light(AndroidColor.TRANSPARENT, AndroidColor.TRANSPARENT),
-            navigationBarStyle = SystemBarStyle.light(AndroidColor.TRANSPARENT, AndroidColor.TRANSPARENT),
-        )
         val c = container
+        // The chosen theme before the first frame, so nothing flashes light first.
+        Palette.theme = ThemeChoice.of(c.settings.theme)
+        applyTheme(Palette.theme)
         // Only a fresh launch: an activity recreated (rotation, back from recents)
         // still carries the old notification's intent and would jump there again.
         if (savedInstanceState == null) openFrom(intent)
         me.jagajaga.persist.notify.Notifications.follow(this)
         me.jagajaga.persist.notify.Push.fetchToken(applicationContext) { c.pushToken(it) }
-        setContent { PersistTheme { Root(c) } }
+        setContent {
+            // Bars and window follow a theme chosen in Settings, at once.
+            val theme = Palette.theme
+            LaunchedEffect(theme) { applyTheme(theme) }
+            PersistTheme { Root(c) }
+        }
     }
 
     override fun onNewIntent(intent: android.content.Intent) {
@@ -130,6 +135,31 @@ class MainActivity : ComponentActivity() {
         // Back from the background: the socket may well have died while we were
         // away, and there is no reason to wait out a backoff to find out.
         container.gateway.reconnectNow()
+    }
+}
+
+/**
+ * The window around the app in [theme]: system bar icons that read on its
+ * page (the default follows the phone, which drew a dark phone's white clock
+ * on the light app's white bar), the window behind the first frame, and on
+ * Android 12 and later the launch screen itself, which the system draws
+ * from the app's night resources before any of our code runs.
+ */
+private fun ComponentActivity.applyTheme(theme: ThemeChoice) {
+    val dark = theme.scheme.dark
+    val bars = if (dark) SystemBarStyle.dark(AndroidColor.TRANSPARENT)
+    else SystemBarStyle.light(AndroidColor.TRANSPARENT, AndroidColor.TRANSPARENT)
+    enableEdgeToEdge(statusBarStyle = bars, navigationBarStyle = bars)
+    window.setBackgroundDrawable(android.graphics.drawable.ColorDrawable(theme.scheme.page.toArgb()))
+    if (android.os.Build.VERSION.SDK_INT >= 31) {
+        val night = resources.configuration.uiMode and android.content.res.Configuration.UI_MODE_NIGHT_MASK
+        val want = if (dark) android.content.res.Configuration.UI_MODE_NIGHT_YES else android.content.res.Configuration.UI_MODE_NIGHT_NO
+        // Only on a change: it is remembered by the system, and recreates the activity.
+        if (night != want) {
+            getSystemService(android.app.UiModeManager::class.java).setApplicationNightMode(
+                if (dark) android.app.UiModeManager.MODE_NIGHT_YES else android.app.UiModeManager.MODE_NIGHT_NO,
+            )
+        }
     }
 }
 
@@ -410,7 +440,7 @@ private fun NewChat(c: Container, nav: NavHostController) {
                                 .onFailure { error = it.message }
                         }
                     },
-                    colors = ButtonDefaults.buttonColors(containerColor = Palette.accent),
+                    colors = ButtonDefaults.buttonColors(containerColor = Palette.button, contentColor = Palette.onButton),
                 ) { Text("Start chat") }
             }
         }
@@ -432,6 +462,7 @@ private fun SettingsScreen(c: Container, nav: NavHostController) {
             nav.popBackStack()
         }
         OutlinedButton(onClick = { nav.navigate("login") }) { Text("Log in again") }
+        ThemeSection(c)
         NotifySection(c)
         AccountsSection(c)
         GeminiSection(c)
@@ -619,7 +650,7 @@ private fun UpdateSection(c: Container) {
             Button(
                 enabled = !busy,
                 onClick = { install(n) },
-                colors = ButtonDefaults.buttonColors(containerColor = Palette.accent),
+                colors = ButtonDefaults.buttonColors(containerColor = Palette.button, contentColor = Palette.onButton),
             ) { Text("Install ${n.version}") }
         } else {
             OutlinedButton(enabled = !busy, onClick = {
@@ -686,6 +717,30 @@ private fun NotifySection(c: Container) {
     }
 }
 
+/** Light, or VS Code's Dark (Visual Studio): every screen repaints at once. */
+@Composable
+private fun ThemeSection(c: Container) {
+    Column(verticalArrangement = Arrangement.spacedBy(2.dp)) {
+        Text("Theme", style = Type.small.copy(fontWeight = FontWeight.SemiBold))
+        for (choice in ThemeChoice.entries) {
+            val selected = Palette.theme == choice
+            Row(
+                Modifier
+                    .fillMaxWidth()
+                    .clickable {
+                        c.settings.theme = choice.id
+                        Palette.theme = choice
+                    }
+                    .semantics { this.selected = selected },
+                verticalAlignment = Alignment.CenterVertically,
+            ) {
+                androidx.compose.material3.RadioButton(selected = selected, onClick = null, modifier = Modifier.padding(end = 10.dp, top = 10.dp, bottom = 10.dp))
+                Text(choice.label, style = Type.body)
+            }
+        }
+    }
+}
+
 @Composable
 private fun NotifyRow(title: String, detail: String, on: Boolean, onChange: (Boolean) -> Unit) {
     Row(verticalAlignment = Alignment.CenterVertically) {
@@ -693,7 +748,11 @@ private fun NotifyRow(title: String, detail: String, on: Boolean, onChange: (Boo
             Text(title, style = Type.body)
             Text(detail, style = Type.tiny)
         }
-        androidx.compose.material3.Switch(checked = on, onCheckedChange = onChange)
+        androidx.compose.material3.Switch(
+            checked = on,
+            onCheckedChange = onChange,
+            colors = androidx.compose.material3.SwitchDefaults.colors(uncheckedThumbColor = Palette.switchOff, uncheckedBorderColor = Palette.switchOff),
+        )
     }
 }
 

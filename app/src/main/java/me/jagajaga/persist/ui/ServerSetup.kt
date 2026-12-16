@@ -151,10 +151,10 @@ fun ServerForm(c: Container, buttonLabel: String, onSaved: () -> Unit) {
             Button(
                 onClick = { submit() },
                 enabled = !checking && address.isNotBlank(),
-                colors = ButtonDefaults.buttonColors(containerColor = Palette.accent),
+                colors = ButtonDefaults.buttonColors(containerColor = Palette.button, contentColor = Palette.onButton),
             ) {
                 if (checking) {
-                    CircularProgressIndicator(Modifier.size(16.dp), color = Color.White, strokeWidth = 2.dp)
+                    CircularProgressIndicator(Modifier.size(16.dp), color = Palette.onButton, strokeWidth = 2.dp)
                     Text("Checking…", modifier = Modifier.padding(start = 8.dp))
                 } else {
                     Text(buttonLabel)

@@ -38,6 +38,7 @@ import androidx.compose.ui.unit.dp
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
 import me.jagajaga.persist.container
+import me.jagajaga.persist.ui.Media
 import me.jagajaga.persist.ui.Palette
 import me.jagajaga.persist.ui.Type
 import java.io.File
@@ -112,8 +113,8 @@ fun MediaPreview(target: String, maxHeight: Dp = 240.dp, hideOnFailure: Boolean 
             else -> Box(Modifier.size(160.dp, 110.dp))
         }
         if (video && b != null) {
-            Box(Modifier.size(52.dp).background(Color(0x99000000), CircleShape), contentAlignment = Alignment.Center) {
-                Icon(Icons.Filled.PlayArrow, contentDescription = "Play", tint = Color.White, modifier = Modifier.size(34.dp))
+            Box(Modifier.size(52.dp).background(Media.scrim, CircleShape), contentAlignment = Alignment.Center) {
+                Icon(Icons.Filled.PlayArrow, contentDescription = "Play", tint = Media.fg, modifier = Modifier.size(34.dp))
             }
         }
     }

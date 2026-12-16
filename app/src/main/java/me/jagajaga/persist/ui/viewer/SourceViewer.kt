@@ -50,13 +50,14 @@ import me.jagajaga.persist.data.Highlighted
 import me.jagajaga.persist.data.Span
 import me.jagajaga.persist.ui.Mono
 import me.jagajaga.persist.ui.Palette
+import me.jagajaga.persist.ui.Schemes
 import me.jagajaga.persist.ui.TextFileViewer
 import me.jagajaga.persist.ui.Type
 import me.jagajaga.persist.ui.markdown.MarkdownText
 
 /**
- * A source file as the editor shows it: VS Code's own grammars and Light+
- * colours (coloured on the server by Shiki), line numbers, wrap on or off,
+ * A source file as the editor shows it: VS Code's own grammars and the
+ * theme's colours (Light+ or Dark (Visual Studio)) (coloured on the server by Shiki), line numbers, wrap on or off,
  * text size, and the line a link pointed at scrolled to and marked.
  * Markdown opens rendered, pictures and all, with its source a tap away.
  */
@@ -73,8 +74,9 @@ fun SourceViewer(c: Container, path: String, line: Int?, onClose: () -> Unit) {
     var size by rememberSaveable { mutableIntStateOf(13) }
     var result by remember(path) { mutableStateOf<Highlighted?>(null) }
     var error by remember(path) { mutableStateOf<String?>(null) }
-    LaunchedEffect(path) {
-        runCatching { c.store.highlight(path) }
+    val codeTheme = Palette.codeTheme
+    LaunchedEffect(path, codeTheme) {
+        runCatching { c.store.highlight(path, Palette.codeTheme) }
             .onSuccess { result = it }
             // Whatever stopped the colouring (an older server, a file it can't read as
             // text), the plain viewer still shows the file, or says what is wrong with it.
@@ -128,6 +130,8 @@ private fun Lines(h: Highlighted, line: Int?, wrap: Boolean, size: Int, onPlain:
     LaunchedEffect(h, line) { if (line != null && line > 0) state.scrollToItem((line - 4).coerceAtLeast(0)) }
     val gutter = h.lines.size.toString().length
     val fg = hex(h.fg)
+    // Numbers and the marked line go with the code's own background, which an older server leaves light.
+    val code = Schemes.forBackground(hex(h.bg))
     // Shared by every line, so unwrapped code scrolls sideways as one page.
     val sideways = rememberScrollState()
     val style = Type.code.copy(fontFamily = Mono, fontSize = size.sp, lineHeight = (size * 1.5).sp, color = fg)
@@ -135,10 +139,10 @@ private fun Lines(h: Highlighted, line: Int?, wrap: Boolean, size: Int, onPlain:
         LazyColumn(state = state, modifier = Modifier.fillMaxSize(), contentPadding = androidx.compose.foundation.layout.PaddingValues(vertical = 8.dp)) {
             itemsIndexed(h.lines) { index, spans ->
                 val number = index + 1
-                Row(Modifier.fillMaxWidth().background(if (number == line) Color(0x33FFD54F) else Color.Transparent)) {
+                Row(Modifier.fillMaxWidth().background(if (number == line) code.lineMark else Color.Transparent)) {
                     Text(
                         number.toString(),
-                        style = style.copy(color = Color(0xFF9E9E9E), textAlign = TextAlign.End),
+                        style = style.copy(color = code.lineNumber, textAlign = TextAlign.End),
                         modifier = Modifier.width((gutter * size * 0.62 + 14).dp).padding(end = 10.dp),
                     )
                     val text = remember(spans) { colour(spans) }
@@ -181,5 +185,6 @@ internal fun colour(spans: List<Span>): AnnotatedString = buildAnnotatedString {
     }
 }
 
-/** "#rrggbb" to a colour; black for anything else. */
-internal fun hex(s: String): Color = runCatching { Color(0xFF000000 or s.removePrefix("#").take(6).toLong(16)) }.getOrDefault(Color.Black)
+/** "#rrggbb" to a colour; the theme's text colour for anything else. */
+internal fun hex(s: String, fallback: Color = Palette.text): Color =
+    s.removePrefix("#").take(6).takeIf { it.length == 6 }?.toLongOrNull(16)?.let { Color(it or 0xFF000000) } ?: fallback

@@ -15,8 +15,9 @@ class SourceViewerTest {
     }
 
     @Test
-    fun `colours parse, and nonsense is black rather than a crash`() {
+    fun `colours parse, and nonsense is the fallback rather than a crash`() {
         assertEquals(Color(0xFF001080), hex("#001080"))
-        assertEquals(Color.Black, hex("nope"))
+        assertEquals(Color.Black, hex("nope", fallback = Color.Black))
+        assertEquals(Color.Black, hex("#12", fallback = Color.Black))
     }
 }

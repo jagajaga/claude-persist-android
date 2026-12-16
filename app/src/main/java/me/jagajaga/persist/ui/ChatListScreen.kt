@@ -133,8 +133,8 @@ fun ChatListScreen(
         }
         FloatingActionButton(
             onClick = onNew,
-            containerColor = Palette.accent,
-            contentColor = androidx.compose.ui.graphics.Color.White,
+            containerColor = Palette.button,
+            contentColor = Palette.onButton,
             modifier = Modifier.align(Alignment.BottomEnd).padding(18.dp),
         ) { Icon(Icons.Filled.Add, contentDescription = "New chat") }
     }

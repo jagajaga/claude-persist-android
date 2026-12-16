@@ -129,7 +129,7 @@ private fun Meter(title: String, value: String, note: String, fraction: Double) 
             Text(note, style = Type.tiny)
         }
         Text(value, style = Type.title.copy(fontSize = 20.sp, fontWeight = FontWeight.Medium))
-        Box(Modifier.fillMaxWidth().height(6.dp).background(Color(0xFFEDEDED), RoundedCornerShape(3.dp))) {
+        Box(Modifier.fillMaxWidth().height(6.dp).background(Palette.track, RoundedCornerShape(3.dp))) {
             Box(Modifier.fillMaxWidth(f).height(6.dp).background(color, RoundedCornerShape(3.dp)))
         }
     }

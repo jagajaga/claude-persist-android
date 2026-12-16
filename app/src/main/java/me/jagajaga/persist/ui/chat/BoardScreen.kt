@@ -95,13 +95,6 @@ import java.util.Date
 import java.util.Locale
 
 private val CARD = 12.dp
-private val HAIRLINE = Color(0xFFECECEC)
-private val STAGE_NOW = Color(0xFF9CC3F2)
-private val STAGE_TODO = Color(0xFFE3E5E8)
-private val WAITING = Color(0xFFAEB4BD)
-private val OPEN_BG = Color(0xFFFBFCFE)
-private val ASK_BG = Color(0xFFFFF4E5)
-private val ASK_TEXT = Color(0xFF6F4200)
 
 /** How often an open task asks what its agents are doing. */
 private const val AGENTS_EVERY_MS = 5_000L
@@ -110,7 +103,7 @@ private const val AGENTS_EVERY_MS = 5_000L
 private enum class GroupLook(val group: BoardGroup, val title: String, val total: String, val color: Color) {
     Done(BoardGroup.DoneToday, "Done today", "done", Palette.ok),
     Working(BoardGroup.Working, "Working now", "working", Palette.accent),
-    Waiting(BoardGroup.Waiting, "Waiting", "waiting", WAITING),
+    Waiting(BoardGroup.Waiting, "Waiting", "waiting", Palette.waiting),
     Stuck(BoardGroup.Stuck, "Stuck", "stuck", Palette.error),
     Earlier(BoardGroup.Earlier, "Earlier", "", Palette.ok),
     ;
@@ -301,7 +294,7 @@ private fun BoardList(
     }
 
     val line: @Composable (Line, Modifier, Boolean, Boolean) -> Unit = { item, mod, first, last ->
-        CardRow(first, last, mod, background = if (item is Line.Task && item.placed.task.id == open) OPEN_BG else Palette.surface) {
+        CardRow(first, last, mod, background = if (item is Line.Task && item.placed.task.id == open) Palette.openBg else Palette.surface) {
             when (item) {
                 is Line.Heading -> FoldRow(item.look.title, item.count, item.look.color, item.look.group.name in unfolded) { toggle(item.look.group) }
                 is Line.OtherAgents -> FoldRow("Other work", null, null, otherOpen) { otherOpen = !otherOpen }
@@ -391,7 +384,7 @@ private fun CardRow(first: Boolean, last: Boolean, modifier: Modifier, backgroun
             .clip(corners(CARD - 1.dp))
             .background(background),
     ) {
-        if (!first) Spacer(Modifier.fillMaxWidth().height(1.dp).background(HAIRLINE))
+        if (!first) Spacer(Modifier.fillMaxWidth().height(1.dp).background(Palette.hairline))
         content()
     }
 }
@@ -409,7 +402,7 @@ private enum class Live { On, Connecting, Off }
 private fun LiveLine(live: Live, activity: ChatActivity?, updatedAt: Long) {
     Row(Modifier.fillMaxWidth().padding(start = 2.dp, end = 2.dp, bottom = 8.dp), verticalAlignment = Alignment.CenterVertically) {
         when {
-            live != Live.On -> Dot(WAITING)
+            live != Live.On -> Dot(Palette.waiting)
             activity?.working == true -> StatusDot(working = true)
             else -> Dot(Palette.ok)
         }
@@ -456,7 +449,7 @@ private fun NoteCard(board: Board, since: BoardSeen?, stale: Boolean, all: Boole
         board.note?.let { Text(it, style = Type.body, modifier = Modifier.padding(top = 2.dp)) }
         val changes = remember(board, since) { since?.let { BoardChanges.since(board, it.n) }.orEmpty() }
         if (since != null && changes.isNotEmpty()) {
-            Spacer(Modifier.padding(top = 9.dp).fillMaxWidth().height(1.dp).background(HAIRLINE))
+            Spacer(Modifier.padding(top = 9.dp).fillMaxWidth().height(1.dp).background(Palette.hairline))
             Row(Modifier.padding(top = 8.dp), verticalAlignment = Alignment.CenterVertically) {
                 Text("Since ${moment(since.at)}", style = Type.body.copy(fontWeight = FontWeight.SemiBold), modifier = Modifier.weight(1f))
                 val more = if (BoardChanges.incomplete(board, since.n)) "+" else ""
@@ -529,9 +522,9 @@ private fun DecisionCard(
     onDiscard: (String) -> Unit,
     modifier: Modifier,
 ) {
-    Column(modifier.fillMaxWidth().background(ASK_BG, RoundedCornerShape(CARD)).padding(horizontal = 13.dp, vertical = 10.dp)) {
-        Text("Your call: ${decision.title}", style = Type.body.copy(color = ASK_TEXT, fontWeight = FontWeight.SemiBold))
-        decision.detail?.let { Text(it, style = Type.body.copy(color = ASK_TEXT), modifier = Modifier.padding(top = 2.dp)) }
+    Column(modifier.fillMaxWidth().background(Palette.warnSoft, RoundedCornerShape(CARD)).padding(horizontal = 13.dp, vertical = 10.dp)) {
+        Text("Your call: ${decision.title}", style = Type.body.copy(color = Palette.warnText, fontWeight = FontWeight.SemiBold))
+        decision.detail?.let { Text(it, style = Type.body.copy(color = Palette.warnText), modifier = Modifier.padding(top = 2.dp)) }
         Spacer(Modifier.height(9.dp))
         when {
             pending?.failed != null -> {
@@ -547,7 +540,7 @@ private fun DecisionCard(
                     Icon(Icons.Filled.Check, contentDescription = null, tint = Palette.ok, modifier = Modifier.size(17.dp))
                     Spacer(Modifier.width(6.dp))
                 }
-                Text(if (sending) "Sending: $answer" else "Sent: $answer", style = Type.body.copy(color = ASK_TEXT))
+                Text(if (sending) "Sending: $answer" else "Sent: $answer", style = Type.body.copy(color = Palette.warnText))
             }
             // Side by side when both fit on one line; otherwise one under another.
             decision.options.size == 2 && decision.options.all { it.length <= 14 } ->
@@ -650,7 +643,7 @@ private fun TaskRow(placed: PlacedTask, view: TaskView, open: Boolean, counted: 
             task.done -> Dot(Palette.ok)
             view.busy || (placed.group == BoardGroup.Working && !view.idle) -> Dot(Palette.accent)
             task.status == "stuck" -> Dot(Palette.error)
-            else -> Dot(WAITING, hollow = true)
+            else -> Dot(Palette.waiting, hollow = true)
         }
         Spacer(Modifier.width(11.dp))
         Column(Modifier.weight(1f)) {
@@ -744,10 +737,10 @@ private fun StageBar(task: BoardTask, view: TaskView) {
         for (i in task.stages.indices) {
             val color = when {
                 task.done -> Palette.ok
-                task.stages[i] in view.active -> STAGE_NOW
+                task.stages[i] in view.active -> Palette.stageNow
                 i < task.stage -> Palette.accent
-                i == task.stage -> WAITING
-                else -> STAGE_TODO
+                i == task.stage -> Palette.waiting
+                else -> Palette.stageTodo
             }
             Box(Modifier.weight(1f).height(5.dp).background(color, RoundedCornerShape(2.dp)))
         }
@@ -805,7 +798,7 @@ private fun StageLine(task: BoardTask, view: TaskView, index: Int, stage: String
             when {
                 passed -> Icon(Icons.Filled.Check, contentDescription = "Done", tint = Palette.ok, modifier = Modifier.size(15.dp))
                 color != null -> Dot(color)
-                else -> Dot(WAITING, hollow = true)
+                else -> Dot(Palette.waiting, hollow = true)
             }
         }
         Text(
@@ -828,7 +821,7 @@ private fun StageLine(task: BoardTask, view: TaskView, index: Int, stage: String
 /** A job Claude cannot see. Only the main agent can vouch for it, so when it last did is always shown. */
 @Composable
 private fun OutsideJob(what: String, checkedAt: Long?) {
-    Spacer(Modifier.fillMaxWidth().height(1.dp).background(HAIRLINE))
+    Spacer(Modifier.fillMaxWidth().height(1.dp).background(Palette.hairline))
     Column(Modifier.fillMaxWidth().padding(vertical = 5.dp)) {
         Text(what, style = Type.body)
         Text("Outside this chat" + (checkedAt?.let { " · last checked ${moment(it)}" } ?: ""), style = Type.small)
@@ -844,7 +837,7 @@ private fun AgentList(agents: List<BoardAgent>?, failed: Boolean, none: String, 
         agents.isEmpty() -> Text(none, style = Type.small, modifier = Modifier.padding(vertical = 4.dp))
         else -> for ((i, a) in agents.withIndex()) {
             // In "Other agents" the row above has drawn the first line already.
-            if (i > 0 || lineAbove) Spacer(Modifier.fillMaxWidth().height(1.dp).background(HAIRLINE))
+            if (i > 0 || lineAbove) Spacer(Modifier.fillMaxWidth().height(1.dp).background(Palette.hairline))
             Row(Modifier.heightIn(min = 46.dp), verticalAlignment = Alignment.CenterVertically) {
                 // Only an agent has work of its own to open: the main agent's is the chat.
                 val opens = a.kind == null

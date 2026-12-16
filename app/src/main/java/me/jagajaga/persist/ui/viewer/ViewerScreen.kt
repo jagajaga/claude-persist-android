@@ -54,6 +54,7 @@ import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.asImageBitmap
 import androidx.compose.ui.graphics.graphicsLayer
+import androidx.compose.ui.graphics.toArgb
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.LocalContext
@@ -66,6 +67,7 @@ import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 import me.jagajaga.persist.Container
 import me.jagajaga.persist.container
+import me.jagajaga.persist.ui.Media
 import me.jagajaga.persist.ui.Palette
 import me.jagajaga.persist.ui.TextFileViewer
 import me.jagajaga.persist.ui.Type
@@ -119,8 +121,8 @@ private fun GalleryViewer(c: Container, items: List<String>, start: Int, onClose
 
 @Composable
 private fun Frame(path: String, onClose: () -> Unit, dark: Boolean = false, title: String? = null, content: @Composable BoxScope.() -> Unit) {
-    val fg = if (dark) Color.White else Palette.text
-    Column(Modifier.fillMaxSize().background(if (dark) Color.Black else Palette.surface)) {
+    val fg = if (dark) Media.fg else Palette.text
+    Column(Modifier.fillMaxSize().background(if (dark) Media.bg else Palette.surface)) {
         Row(verticalAlignment = Alignment.CenterVertically) {
             IconButton(onClick = onClose) { Icon(Icons.AutoMirrored.Filled.ArrowBack, contentDescription = "Back", tint = fg) }
             Text(title ?: path.substringBefore('?').substringAfterLast('/'), style = Type.title.copy(color = fg), maxLines = 1, overflow = TextOverflow.Ellipsis, modifier = Modifier.weight(1f))
@@ -162,7 +164,7 @@ private fun BoxScope.Fetched(c: Container, path: String, show: @Composable BoxSc
         f != null -> show(f)
         error != null -> Column(Modifier.align(Alignment.Center).padding(24.dp), horizontalAlignment = Alignment.CenterHorizontally) {
             Text(error!!, style = Type.body.copy(color = Palette.error))
-            Button(onClick = { attempt++ }, colors = ButtonDefaults.buttonColors(containerColor = Palette.accent)) { Text("Try again") }
+            Button(onClick = { attempt++ }, colors = ButtonDefaults.buttonColors(containerColor = Palette.button, contentColor = Palette.onButton)) { Text("Try again") }
         }
         else -> Text(
             if (progress.second > 0) "Loading… ${bytes(progress.first)} of ${bytes(progress.second)}" else "Loading…",
@@ -176,7 +178,7 @@ private fun BoxScope.Fetched(c: Container, path: String, show: @Composable BoxSc
 private fun BoxScope.ZoomableImage(file: File, onZoomed: (Boolean) -> Unit) {
     val bitmap = remember(file) { decodeBounded(file) }
     if (bitmap == null) {
-        Text("Can't show this image", style = Type.body.copy(color = Color.White), modifier = Modifier.align(Alignment.Center))
+        Text("Can't show this image", style = Type.body.copy(color = Media.fg), modifier = Modifier.align(Alignment.Center))
         return
     }
     var scale by remember { mutableFloatStateOf(1f) }
@@ -270,7 +272,7 @@ private fun BoxScope.MediaPlayer(c: Container, path: String, active: Boolean) {
     )
     if (controls && ready) {
         // The panel's player: play/pause, a bar to pick any moment, the time.
-        Column(Modifier.align(Alignment.BottomCenter).fillMaxWidth().background(Color(0x99000000)).padding(horizontal = 12.dp, vertical = 6.dp)) {
+        Column(Modifier.align(Alignment.BottomCenter).fillMaxWidth().background(Media.scrim).padding(horizontal = 12.dp, vertical = 6.dp)) {
             androidx.compose.material3.Slider(
                 value = dragging ?: position.toFloat(),
                 onValueChange = { dragging = it },
@@ -279,7 +281,7 @@ private fun BoxScope.MediaPlayer(c: Container, path: String, active: Boolean) {
                     dragging = null
                 },
                 valueRange = 0f..duration.coerceAtLeast(1).toFloat(),
-                colors = androidx.compose.material3.SliderDefaults.colors(thumbColor = Color.White, activeTrackColor = Color.White),
+                colors = androidx.compose.material3.SliderDefaults.colors(thumbColor = Media.fg, activeTrackColor = Media.fg),
             )
             Row(verticalAlignment = Alignment.CenterVertically) {
                 IconButton(onClick = {
@@ -288,14 +290,14 @@ private fun BoxScope.MediaPlayer(c: Container, path: String, active: Boolean) {
                     Icon(
                         if (playing) Icons.Filled.Pause else Icons.Filled.PlayArrow,
                         contentDescription = if (playing) "Pause" else "Play",
-                        tint = Color.White,
+                        tint = Media.fg,
                     )
                 }
-                Text("${mmss((dragging ?: position.toFloat()).toInt())} / ${mmss(duration)}", style = Type.small.copy(color = Color.White))
+                Text("${mmss((dragging ?: position.toFloat()).toInt())} / ${mmss(duration)}", style = Type.small.copy(color = Media.fg))
             }
         }
     }
-    error?.let { Text(it, style = Type.small.copy(color = Color.White), modifier = Modifier.align(Alignment.TopCenter).padding(16.dp)) }
+    error?.let { Text(it, style = Type.small.copy(color = Media.fg), modifier = Modifier.align(Alignment.TopCenter).padding(16.dp)) }
 }
 
 private fun mmss(ms: Int): String {
@@ -321,7 +323,7 @@ private fun PdfPages(file: File) {
                         val p = renderer.openPage(index)
                         try {
                             val bitmap = Bitmap.createBitmap(width, (width.toFloat() * p.height / p.width).toInt(), Bitmap.Config.ARGB_8888)
-                            bitmap.eraseColor(android.graphics.Color.WHITE)
+                            bitmap.eraseColor(Media.paper.toArgb())
                             p.render(bitmap, null, null, PdfRenderer.Page.RENDER_MODE_FOR_DISPLAY)
                             bitmap
                         } finally {
@@ -342,7 +344,7 @@ private fun BoxScope.OpenWith(file: File) {
     val context = LocalContext.current
     Column(Modifier.align(Alignment.Center).padding(24.dp), horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.spacedBy(12.dp)) {
         Text("${file.name.substringAfter('-')} · ${bytes(file.length())}", style = Type.body)
-        Button(onClick = { openExternally(context, file) }, colors = ButtonDefaults.buttonColors(containerColor = Palette.accent)) {
+        Button(onClick = { openExternally(context, file) }, colors = ButtonDefaults.buttonColors(containerColor = Palette.button, contentColor = Palette.onButton)) {
             Icon(Icons.AutoMirrored.Filled.OpenInNew, contentDescription = null)
             Text("  Open with…")
         }

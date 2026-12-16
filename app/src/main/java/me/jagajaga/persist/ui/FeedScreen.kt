@@ -144,7 +144,7 @@ private fun ReplyBar(title: String, onCancel: () -> Unit, onSend: (String) -> Un
         Modifier
             .fillMaxWidth()
             .padding(10.dp)
-            .border(1.5.dp, Palette.accent, RoundedCornerShape(16.dp))
+            .border(1.5.dp, Palette.focus, RoundedCornerShape(16.dp))
             .background(Palette.surface, RoundedCornerShape(16.dp))
             .padding(horizontal = 12.dp, vertical = 8.dp),
     ) {
@@ -163,13 +163,13 @@ private fun ReplyBar(title: String, onCancel: () -> Unit, onSend: (String) -> Un
             Box(
                 Modifier
                     .size(44.dp)
-                    .background(if (canSend) Palette.accent else Palette.border, CircleShape)
+                    .background(if (canSend) Palette.button else Palette.border, CircleShape)
                     .clickable(enabled = canSend) {
                         onSend(text.trim())
                         state.clearText()
                     },
                 contentAlignment = Alignment.Center,
-            ) { Icon(Icons.Filled.ArrowUpward, contentDescription = "Send", tint = Color.White) }
+            ) { Icon(Icons.Filled.ArrowUpward, contentDescription = "Send", tint = Palette.onButton) }
         }
     }
 }

@@ -391,9 +391,9 @@ fun ThreadItemView(
 private fun NoticeButton(text: String, onClick: () -> Unit) {
     Text(
         text,
-        style = Type.small.copy(color = Color.White, fontWeight = FontWeight.SemiBold),
+        style = Type.small.copy(color = Palette.onButton, fontWeight = FontWeight.SemiBold),
         modifier = Modifier
-            .background(Palette.accent, RoundedCornerShape(50))
+            .background(Palette.button, RoundedCornerShape(50))
             .clickable(onClick = onClick)
             .padding(horizontal = 16.dp, vertical = 10.dp),
     )
@@ -430,7 +430,7 @@ private fun ChatStrip(strip: List<SessionInfo>, current: String, onSelect: (Stri
             Row(
                 Modifier
                     .background(if (on) Palette.accentSoft else Palette.surface, RoundedCornerShape(50))
-                    .border(1.dp, if (on) Palette.accent else Palette.border, RoundedCornerShape(50))
+                    .border(1.dp, if (on) Palette.focus else Palette.border, RoundedCornerShape(50))
                     .clickable(enabled = !on) { onSelect(s.id) }
                     .padding(start = 10.dp, end = 2.dp, top = 2.dp, bottom = 2.dp),
                 verticalAlignment = Alignment.CenterVertically,
@@ -481,7 +481,7 @@ private fun TopBar(session: SessionInfo?, tasks: Boolean, decisions: Int, onView
 /** The chat or its tasks; in the chat, the tasks side counts the decisions waiting on you. */
 @Composable
 private fun ViewSwitch(tasks: Boolean, decisions: Int, onView: (Boolean) -> Unit) {
-    Row(Modifier.padding(start = 6.dp).background(Color(0xFFEEEEEE), RoundedCornerShape(12.dp)).padding(2.dp)) {
+    Row(Modifier.padding(start = 6.dp).background(Palette.track, RoundedCornerShape(12.dp)).padding(2.dp)) {
         for (side in listOf(false, true)) {
             val on = side == tasks
             Box(
@@ -500,12 +500,12 @@ private fun ViewSwitch(tasks: Boolean, decisions: Int, onView: (Boolean) -> Unit
                 )
                 if (side && !on && decisions > 0) {
                     Box(
-                        Modifier.align(Alignment.TopEnd).padding(2.dp).size(16.dp).background(Palette.error, CircleShape),
+                        Modifier.align(Alignment.TopEnd).padding(2.dp).size(16.dp).background(Palette.badge, CircleShape),
                         contentAlignment = Alignment.Center,
                     ) {
                         // In dp, not sp: it has to stay inside its circle whatever the text size.
                         val size = with(androidx.compose.ui.platform.LocalDensity.current) { 10.dp.toSp() }
-                        Text("$decisions", style = Type.tiny.copy(color = Color.White, fontWeight = FontWeight.SemiBold, fontSize = size, lineHeight = size))
+                        Text("$decisions", style = Type.tiny.copy(color = Palette.onButton, fontWeight = FontWeight.SemiBold, fontSize = size, lineHeight = size))
                     }
                 }
             }
@@ -636,7 +636,7 @@ private fun UserBubble(item: ThreadItem.User, onRetry: (String) -> Unit, onDisca
         Column(
             Modifier
                 .fillMaxWidth()
-                .border(1.5.dp, Palette.accent, RoundedCornerShape(12.dp))
+                .border(1.5.dp, Palette.focus, RoundedCornerShape(12.dp))
                 .background(Palette.surface, RoundedCornerShape(12.dp))
                 .padding(horizontal = 16.dp, vertical = 12.dp),
             verticalArrangement = Arrangement.spacedBy(6.dp),
@@ -712,28 +712,37 @@ private fun TodoList(todos: List<Todo>) {
 private fun DiffBlock(label: String, lines: List<DiffLine>) {
     Column {
         Text(label, style = Type.tiny.copy(fontWeight = FontWeight.SemiBold))
-        Column(
+        androidx.compose.foundation.layout.BoxWithConstraints(
             Modifier
                 .fillMaxWidth()
                 .background(Palette.codeBg, RoundedCornerShape(6.dp))
+                .clip(RoundedCornerShape(6.dp)),
+        ) {
+        // Each line's colour runs the width of the block (or of the longest
+        // line, scrolled), not ragged at its own last character.
+        Column(
+            Modifier
                 .heightIn(max = 360.dp)
                 .verticalScroll(rememberScrollState())
                 .horizontalScroll(rememberScrollState())
-                .padding(vertical = 6.dp),
+                .padding(vertical = 6.dp)
+                .widthIn(min = maxWidth)
+                .width(androidx.compose.foundation.layout.IntrinsicSize.Max),
         ) {
             for (line in lines.take(2_000)) {
                 val (bg, fg) = when (line.sign) {
-                    '-' -> Color(0xFFFDECEC) to Color(0xFFB3261E)
-                    '+' -> Color(0xFFE8F5E9) to Color(0xFF1B5E20)
+                    '-' -> Palette.diffDelBg to Palette.diffDelText
+                    '+' -> Palette.diffAddBg to Palette.diffAddText
                     else -> Color.Transparent to Palette.muted
                 }
                 Text(
                     "${line.sign} ${line.text}",
                     style = Type.code.copy(color = fg),
                     softWrap = false,
-                    modifier = Modifier.background(bg).padding(horizontal = 8.dp),
+                    modifier = Modifier.fillMaxWidth().background(bg).padding(horizontal = 8.dp),
                 )
             }
+        }
         }
     }
 }
@@ -770,12 +779,7 @@ private fun AgentChip(name: String) {
 }
 
 /** Each subagent its own colour, as the panel gives them: the same name always the same colour. */
-private val AGENT_COLORS = listOf(
-    Color(0xFF2E7D32), Color(0xFF6A1B9A), Color(0xFFC2185B), Color(0xFF00838F),
-    Color(0xFFEF6C00), Color(0xFF283593), Color(0xFF558B2F), Color(0xFF8D6E63),
-)
-
-internal fun agentColor(name: String): Color = AGENT_COLORS[Math.floorMod(name.hashCode(), AGENT_COLORS.size)]
+internal fun agentColor(name: String, colors: List<Color> = Palette.agents): Color = colors[Math.floorMod(name.hashCode(), colors.size)]
 
 /** The coloured stripe down the left of a subagent's message or tool card. */
 private fun Modifier.agentStripe(agent: String?): Modifier =
@@ -903,11 +907,12 @@ private fun DetailBlock(label: String, body: String, error: Boolean = false) {
     Column {
         Text(label, style = Type.tiny.copy(fontWeight = FontWeight.SemiBold))
         // Paths in a tool's output -- a screenshot it saved, a log it wrote -- open on tap.
-        val shown = remember(body) {
+        val linkColor = Palette.accent
+        val shown = remember(body, linkColor) {
             buildAnnotatedString {
                 for ((piece, link) in Links.segments(body.take(20_000))) {
                     if (link == null) append(piece)
-                    else withLink(me.jagajaga.persist.ui.viewer.LinkRouter.link(link, TextLinkStyles(SpanStyle(color = Palette.accent)))) { append(piece) }
+                    else withLink(me.jagajaga.persist.ui.viewer.LinkRouter.link(link, TextLinkStyles(SpanStyle(color = linkColor)))) { append(piece) }
                 }
             }
         }
@@ -950,7 +955,7 @@ private fun PermissionCard(item: ThreadItem.Permission, onAnswer: (Boolean) -> U
             Text(if (item.allowed == true) "Allowed" else "Denied", style = Type.small)
         } else {
             Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
-                Button(onClick = { onAnswer(true) }, colors = ButtonDefaults.buttonColors(containerColor = Palette.accent)) { Text("Allow") }
+                Button(onClick = { onAnswer(true) }, colors = ButtonDefaults.buttonColors(containerColor = Palette.button, contentColor = Palette.onButton)) { Text("Allow") }
                 OutlinedButton(onClick = { onAnswer(false) }) { Text("Deny") }
             }
         }
@@ -973,7 +978,7 @@ private fun QuestionCard(item: ThreadItem.Question, onAnswer: (Map<String, Strin
     Column(
         Modifier
             .fillMaxWidth()
-            .border(1.5.dp, if (item.resolved) Palette.border else Palette.accent, RoundedCornerShape(12.dp))
+            .border(1.5.dp, if (item.resolved) Palette.border else Palette.focus, RoundedCornerShape(12.dp))
             .background(Palette.surface, RoundedCornerShape(12.dp))
             .padding(14.dp),
         verticalArrangement = Arrangement.spacedBy(10.dp),
@@ -987,7 +992,7 @@ private fun QuestionCard(item: ThreadItem.Question, onAnswer: (Map<String, Strin
                 Column(
                     Modifier
                         .fillMaxWidth()
-                        .border(1.dp, if (selected) Palette.accent else Palette.border, RoundedCornerShape(10.dp))
+                        .border(1.dp, if (selected) Palette.focus else Palette.border, RoundedCornerShape(10.dp))
                         .background(if (selected) Palette.accentSoft else Palette.surface, RoundedCornerShape(10.dp))
                         .clickable(enabled = !item.resolved) {
                             if (oneTap) {
@@ -1031,7 +1036,7 @@ private fun QuestionCard(item: ThreadItem.Question, onAnswer: (Map<String, Strin
             Button(
                 onClick = { onAnswer(item.questions.associate { it.question to answerFor(it)!! }) },
                 enabled = ready,
-                colors = ButtonDefaults.buttonColors(containerColor = Palette.accent),
+                colors = ButtonDefaults.buttonColors(containerColor = Palette.button, contentColor = Palette.onButton),
             ) { Text("Answer") }
         }
     }
@@ -1166,7 +1171,7 @@ private fun Composer(
         Box(
             Modifier
                 .size(size)
-                .background(if (canSend) Palette.accent else Palette.border, CircleShape)
+                .background(if (canSend) Palette.button else Palette.border, CircleShape)
                 .clickable(enabled = canSend) {
                     onSend(text.trim(), images.toList(), files.toList())
                     textState.clearText()
@@ -1174,13 +1179,13 @@ private fun Composer(
                     files.clear()
                 },
             contentAlignment = Alignment.Center,
-        ) { Icon(Icons.Filled.ArrowUpward, contentDescription = "Send", tint = Color.White, modifier = Modifier.size(size * 0.54f)) }
+        ) { Icon(Icons.Filled.ArrowUpward, contentDescription = "Send", tint = Palette.onButton, modifier = Modifier.size(size * 0.54f)) }
     }
     Column(
         Modifier
             .fillMaxWidth()
             .padding(10.dp)
-            .border(1.5.dp, Palette.accent, RoundedCornerShape(16.dp))
+            .border(1.5.dp, Palette.focus, RoundedCornerShape(16.dp))
             .background(Palette.surface, RoundedCornerShape(16.dp))
             .padding(horizontal = if (oneLine) 8.dp else 12.dp, vertical = if (oneLine) 6.dp else 10.dp),
     ) {
@@ -1258,7 +1263,7 @@ private fun Composer(
                     Icon(
                         if (level == me.jagajaga.persist.data.PermissionLevel.SuperBypass) Icons.Filled.Bolt else Icons.Filled.Shield,
                         contentDescription = "Permissions: ${level.label}",
-                        tint = if (level == me.jagajaga.persist.data.PermissionLevel.Ask) Palette.muted else Color.White,
+                        tint = if (level == me.jagajaga.persist.data.PermissionLevel.Ask) Palette.muted else Palette.onButton,
                         modifier = Modifier.size(20.dp),
                     )
                 }

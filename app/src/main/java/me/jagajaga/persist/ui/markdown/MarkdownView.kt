@@ -28,6 +28,8 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextDecoration
 import androidx.compose.ui.text.withLink
 import androidx.compose.ui.text.withStyle
+import androidx.compose.ui.draw.clip
+import androidx.compose.ui.draw.drawBehind
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import me.jagajaga.persist.ui.Mono
@@ -36,7 +38,7 @@ import me.jagajaga.persist.ui.Type
 import me.jagajaga.persist.ui.viewer.LinkRouter
 import me.jagajaga.persist.ui.viewer.Links
 
-private val linkStyle = TextLinkStyles(SpanStyle(color = Palette.accent, textDecoration = TextDecoration.Underline))
+private val linkStyle get() = TextLinkStyles(SpanStyle(color = Palette.accent, textDecoration = TextDecoration.Underline))
 
 fun annotate(inlines: List<Inline>, resolve: (String) -> String = { it }): AnnotatedString =
     buildAnnotatedString { appendInlines(inlines, resolve) }
@@ -104,7 +106,9 @@ private fun MarkdownBlock(block: Block, resolve: (String) -> String, tone: andro
         is Block.Quote -> Row(
             Modifier
                 .fillMaxWidth()
-                .background(Palette.accentSoft, RoundedCornerShape(6.dp))
+                .clip(RoundedCornerShape(6.dp))
+                .background(Palette.quoteBg)
+                .drawBehind { drawRect(Palette.quoteBar, size = androidx.compose.ui.geometry.Size(3.dp.toPx(), size.height)) }
                 .padding(horizontal = 10.dp, vertical = 6.dp),
         ) { Text(annotate(block.inlines, resolve), style = Type.body.copy(color = Palette.muted)) }
         is Block.Code -> Text(

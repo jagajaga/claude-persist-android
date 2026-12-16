@@ -118,7 +118,7 @@ fun ProcessesSection(store: Store) {
                 Button(
                     onClick = { confirmReap = true },
                     enabled = !busy,
-                    colors = ButtonDefaults.buttonColors(containerColor = Palette.warn),
+                    colors = ButtonDefaults.buttonColors(containerColor = Palette.warn, contentColor = Palette.onWarn),
                 ) { Text("Kill orphans (frees ${bytes(snap.orphans.rssBytes)})") }
             }
         }
@@ -274,10 +274,10 @@ private fun Detail(label: String, value: String) {
 private fun Chip(text: String, on: Boolean, onClick: () -> Unit) {
     Text(
         text,
-        style = Type.small.copy(color = if (on) Palette.surface else Palette.muted, fontWeight = FontWeight.Medium),
+        style = Type.small.copy(color = if (on) Palette.onButton else Palette.muted, fontWeight = FontWeight.Medium),
         modifier = Modifier
-            .background(if (on) Palette.accent else Palette.surface, RoundedCornerShape(12.dp))
-            .border(1.dp, if (on) Palette.accent else Palette.border, RoundedCornerShape(12.dp))
+            .background(if (on) Palette.button else Palette.surface, RoundedCornerShape(12.dp))
+            .border(1.dp, if (on) Palette.button else Palette.border, RoundedCornerShape(12.dp))
             .clickable(onClick = onClick)
             .padding(horizontal = 10.dp, vertical = 4.dp),
     )

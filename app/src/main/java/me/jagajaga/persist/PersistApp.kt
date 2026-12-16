@@ -57,6 +57,11 @@ class Settings(context: Context) {
     /** The background connection runs while either kind of notification is on (see NotifyService). */
     val notify: Boolean get() = notifyNeedsMe || notifyDone
 
+    /** The look the app wears: a [me.jagajaga.persist.ui.ThemeChoice] id; Light until chosen. */
+    var theme: String
+        get() = prefs.getString("theme", null) ?: me.jagajaga.persist.ui.ThemeChoice.Light.id
+        set(value) = prefs.edit().putString("theme", value).apply()
+
     /** This phone's Firebase token, once Google has given one. */
     var pushToken: String?
         get() = prefs.getString("pushToken", null)

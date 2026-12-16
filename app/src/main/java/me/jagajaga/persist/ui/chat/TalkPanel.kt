@@ -59,8 +59,6 @@ import me.jagajaga.persist.ui.Palette
 import me.jagajaga.persist.ui.StatusDot
 import me.jagajaga.persist.ui.Type
 
-private val LINE = Color(0xFFECECEC)
-private val NEW_BORDER = Color(0xFFB9D3F5)
 
 /**
  * A chat's tasks with what its main agent says to you: one box under the
@@ -89,7 +87,7 @@ fun BoardWithTalk(
                 Box(
                     Modifier
                         .fillMaxSize()
-                        .background(Color(0x52000000))
+                        .background(Palette.scrim)
                         .clickable(interactionSource = remember { MutableInteractionSource() }, indication = null) { onOpen(false) },
                 )
             }
@@ -102,7 +100,7 @@ fun BoardWithTalk(
                 TalkSheet(store, sessionId, state, readBy[sessionId], outgoing, onClose = { onOpen(false) }, onOpenInChat = onOpenInChat)
             }
         }
-        if (open) Spacer(Modifier.fillMaxWidth().height(1.dp).background(LINE))
+        if (open) Spacer(Modifier.fillMaxWidth().height(1.dp).background(Palette.hairline))
         else if (box != null) TalkTray(box, onOpen = { onOpen(true) })
     }
 }
@@ -116,7 +114,7 @@ private fun TalkTray(box: TalkBox, onOpen: () -> Unit) {
             .padding(start = 10.dp, end = 10.dp, top = 8.dp)
             .clip(RoundedCornerShape(14.dp))
             .background(if (new) Palette.accentSoft else Palette.surface)
-            .border(1.dp, if (new) NEW_BORDER else Palette.border, RoundedCornerShape(14.dp))
+            .border(1.dp, if (new) Palette.accentBorder else Palette.border, RoundedCornerShape(14.dp))
             .clickable(onClick = onOpen)
             .padding(horizontal = 13.dp, vertical = 10.dp),
     ) {
@@ -214,7 +212,7 @@ private fun TalkSheet(
                 ) { _, by -> dragged += by }
             },
         ) {
-            Box(Modifier.padding(top = 8.dp).size(width = 36.dp, height = 4.dp).background(Color(0xFFCDD0D5), RoundedCornerShape(2.dp)).align(Alignment.CenterHorizontally))
+            Box(Modifier.padding(top = 8.dp).size(width = 36.dp, height = 4.dp).background(Palette.handle, RoundedCornerShape(2.dp)).align(Alignment.CenterHorizontally))
             Row(Modifier.padding(start = 16.dp, end = 4.dp), verticalAlignment = Alignment.CenterVertically) {
                 Text("Main agent", style = Type.title.copy(fontWeight = FontWeight.SemiBold), modifier = Modifier.weight(1f))
                 if (newest != null) {
@@ -226,7 +224,7 @@ private fun TalkSheet(
                 }
                 IconButton(onClick = onClose) { Icon(Icons.Filled.Close, contentDescription = "Close replies") }
             }
-            Spacer(Modifier.fillMaxWidth().height(1.dp).background(LINE))
+            Spacer(Modifier.fillMaxWidth().height(1.dp).background(Palette.hairline))
         }
         LazyColumn(
             state = list,

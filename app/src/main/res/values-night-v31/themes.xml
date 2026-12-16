@@ -1,0 +1,18 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <!--
+        Dark (Visual Studio), for the launch screen and the window before the
+        first frame. Used only when the app has asked for night mode
+        (UiModeManager.setApplicationNightMode, Android 12+), which it does when
+        that theme is chosen; the phone's own dark mode never selects it. The
+        colour is VS Code's editor.background, Palette's page in that theme.
+    -->
+    <style name="Theme.ClaudePersist" parent="android:Theme.Material.NoActionBar">
+        <item name="android:statusBarColor">#FF1E1E1E</item>
+        <item name="android:windowLightStatusBar">false</item>
+        <item name="android:navigationBarColor">#FF1E1E1E</item>
+        <item name="android:windowBackground">@color/vs_dark_page</item>
+        <item name="android:windowSplashScreenBackground">#FF1E1E1E</item>
+    </style>
+    <color name="vs_dark_page">#FF1E1E1E</color>
+</resources>

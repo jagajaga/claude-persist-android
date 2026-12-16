@@ -76,12 +76,12 @@ fun ConnectionBanner(
                 sending.lastTryAt == 0L -> "waiting"
                 else -> "last try ${((now - sending.lastTryAt) / 1000).coerceAtLeast(0)}s ago" + (sending.lastError?.let { ": $it" } ?: "")
             }
-            Triple("$queued queued · $last", if (sending.lastError != null) Color(0xFFFFF4E5) else Palette.accentSoft, "Send now" to onSendNow)
+            Triple("$queued queued · $last", if (sending.lastError != null) Palette.warnSoft else Palette.accentSoft, "Send now" to onSendNow)
         }
         is ConnectionState.Connecting -> Triple("Connecting…$queuedText", Palette.accentSoft, null)
         is ConnectionState.Offline -> {
             val secs = ((state.retryAtMs - now) / 1000).coerceAtLeast(0)
-            Triple("Offline — retrying in ${secs}s$queuedText", Color(0xFFFFF4E5), "Retry now" to onRetry)
+            Triple("Offline — retrying in ${secs}s$queuedText", Palette.warnSoft, "Retry now" to onRetry)
         }
         is ConnectionState.NeedsLogin -> Triple("Login expired$queuedText", Palette.errorSoft, "Log in" to onLogin)
     }
@@ -119,10 +119,10 @@ fun Badge(text: String, color: Color) {
 fun Toggle(text: String, on: Boolean, onClick: () -> Unit) {
     Text(
         text,
-        style = Type.small.copy(color = if (on) Palette.surface else Palette.muted, fontWeight = FontWeight.Medium),
+        style = Type.small.copy(color = if (on) Palette.onButton else Palette.muted, fontWeight = FontWeight.Medium),
         modifier = Modifier
-            .background(if (on) Palette.accent else Palette.surface, RoundedCornerShape(50))
-            .border(1.dp, if (on) Palette.accent else Palette.border, RoundedCornerShape(50))
+            .background(if (on) Palette.button else Palette.surface, RoundedCornerShape(50))
+            .border(1.dp, if (on) Palette.button else Palette.border, RoundedCornerShape(50))
             .clickable(onClick = onClick)
             .padding(horizontal = 12.dp, vertical = 5.dp),
     )
