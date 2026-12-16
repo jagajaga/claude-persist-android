@@ -14,5 +14,4 @@
         <item name="android:windowBackground">@color/vs_dark_page</item>
         <item name="android:windowSplashScreenBackground">#FF1E1E1E</item>
     </style>
-    <color name="vs_dark_page">#FF1E1E1E</color>
 </resources>
