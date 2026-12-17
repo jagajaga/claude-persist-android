@@ -15,4 +15,4 @@ dependencyResolutionManagement {
 }
 
 rootProject.name = "claude-persist-android"
-include(":app")
+include(":app", ":shared", ":desktop")

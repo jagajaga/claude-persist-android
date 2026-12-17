@@ -82,6 +82,8 @@ android {
 }
 
 dependencies {
+    // The app itself: screens, theme, connection and store, shared with the desktop app.
+    implementation(project(":shared"))
     val composeBom = platform("androidx.compose:compose-bom:2024.12.01")
     implementation(composeBom)
     implementation("androidx.compose.ui:ui")
