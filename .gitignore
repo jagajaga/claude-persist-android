@@ -8,3 +8,4 @@ local.properties
 *.jks
 captures/
 google-services.json
+dist/
