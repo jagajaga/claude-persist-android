@@ -4,10 +4,8 @@
 #
 #   JAVA_HOME=<JDK 17+ with jpackage> ANDROID_HOME=<sdk with platforms/android-35> scripts/build-mac.sh
 #
-# Signing, when the Mac has what it needs (otherwise the app is ad-hoc signed:
-# it runs on the Mac that built it, and elsewhere after right-click > Open):
-#   MAC_SIGN_IDENTITY  "Developer ID Application: Name (TEAMID)" in the login keychain
-#   MAC_NOTARY_PROFILE a notarytool keychain profile (xcrun notarytool store-credentials)
+# APPLE_TEAM_ID=<team> signs it with Developer ID and notarizes it (scripts/sign-mac.sh), so it opens on any Mac.
+# Without it the app is ad-hoc signed: it runs here, and elsewhere only after "Open Anyway".
 # MAC_VERSION sets the version (default 1.0.0; macOS wants 1 or more as its first number).
 set -euo pipefail
 cd "$(dirname "$0")/.."
@@ -20,35 +18,24 @@ export PATH="$JAVA_HOME/bin:$PATH"
 APP="desktop/build/compose/binaries/main/app/Claude Persist.app"
 [ -d "$APP" ] || { echo "no app at $APP" >&2; exit 1; }
 
-if [ -n "${MAC_SIGN_IDENTITY:-}" ]; then
-  echo "signing with $MAC_SIGN_IDENTITY"
-  # Inside out: every native library and the runtime, then the bundle, under the hardened runtime.
-  find "$APP/Contents" -type f \( -name '*.dylib' -o -name '*.jnilib' -o -perm -111 \) -print0 |
-    xargs -0 codesign --force --timestamp --options runtime --entitlements desktop/entitlements.plist -s "$MAC_SIGN_IDENTITY"
-  codesign --force --timestamp --options runtime --entitlements desktop/entitlements.plist -s "$MAC_SIGN_IDENTITY" "$APP"
+# The app is notarized before it goes into the image, so it opens offline too.
+if [ -n "${APPLE_TEAM_ID:-}" ]; then
+  scripts/sign-mac.sh "$APP"
 else
-  echo "no MAC_SIGN_IDENTITY: ad-hoc signing (runs here; elsewhere right-click > Open, or remove the quarantine)"
+  echo "no APPLE_TEAM_ID: ad-hoc signing"
   codesign --force --deep -s - "$APP"
+  codesign --verify --deep --strict "$APP"
 fi
-codesign --verify --deep --strict "$APP"
 
 VERSION=${MAC_VERSION:-1.0.0}
 mkdir -p dist
 DMG="dist/Claude-Persist-$VERSION.dmg"
 rm -f "$DMG"
 STAGE=$(mktemp -d)
-cp -R "$APP" "$STAGE/"
+ditto "$APP" "$STAGE/$(basename "$APP")"
 ln -s /Applications "$STAGE/Applications"
 hdiutil create -quiet -volname "Claude Persist" -srcfolder "$STAGE" -ov -format UDZO "$DMG"
 rm -rf "$STAGE"
 
-if [ -n "${MAC_SIGN_IDENTITY:-}" ]; then
-  codesign --force --timestamp -s "$MAC_SIGN_IDENTITY" "$DMG"
-  if [ -n "${MAC_NOTARY_PROFILE:-}" ]; then
-    xcrun notarytool submit "$DMG" --keychain-profile "$MAC_NOTARY_PROFILE" --wait
-    xcrun stapler staple "$DMG"
-  else
-    echo "no MAC_NOTARY_PROFILE: signed but not notarized; Gatekeeper will still warn on other Macs"
-  fi
-fi
+if [ -n "${APPLE_TEAM_ID:-}" ]; then scripts/sign-mac.sh "$DMG"; fi
 echo "built $DMG"

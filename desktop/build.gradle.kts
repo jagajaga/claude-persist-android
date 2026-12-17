@@ -1,6 +1,6 @@
 // Claude Persist for macOS: the shared app in a desktop window.
 // Run: gradle :desktop:run.  Package (on a Mac): gradle :desktop:packageDmg,
-// or scripts/build-mac.sh, which also signs it when a Developer ID is there.
+// or scripts/build-mac.sh, which also signs and notarizes it when APPLE_TEAM_ID is set.
 import org.jetbrains.compose.desktop.application.dsl.TargetFormat
 
 plugins {
