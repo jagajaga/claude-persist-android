@@ -198,7 +198,24 @@ private fun App(c: Container, onNothingToClose: () -> Unit) {
     CompositionLocalProvider(LocalUriHandler provides uriHandler, LocalChats provides chats) {
     Column(Modifier.fillMaxSize().background(Palette.page).statusBarsPadding()) {
         StatsBar(c.store, onOpen = { nav.navigate("server") { launchSingleTop = true } })
-        Box(Modifier.weight(1f)) {
+        androidx.compose.foundation.layout.BoxWithConstraints(Modifier.weight(1f)) {
+        val wide = Layout.twoPane(maxWidth, c.platform.twoPane)
+        SideEffect { chats.wide = wide }
+        // The window changed between one pane and two: the open chat stays open, beside the list or on its own.
+        LaunchedEffect(wide, route) {
+            if (wide && route == "chat/{id}") {
+                val id = nav.currentBackStackEntry?.arguments?.getString("id")
+                if (id != null) {
+                    nav.popBackStack("main", inclusive = false)
+                    chats.selected = id
+                }
+            } else if (!wide && route == "main") {
+                chats.selected?.let { id ->
+                    chats.selected = null
+                    nav.navigate("chat/$id")
+                }
+            }
+        }
         NavHost(nav, startDestination = "main") {
             composable("server") {
                 Column(Modifier.fillMaxSize()) {
@@ -248,15 +265,7 @@ private enum class Tab(val label: String) { Chats("Chats"), Feed("Feed"), Files(
 private fun MainPanes(c: Container, nav: NavHostController, chats: ChatNav, banner: @Composable () -> Unit) {
     androidx.compose.foundation.layout.BoxWithConstraints(Modifier.fillMaxSize()) {
         val wide = Layout.twoPane(maxWidth, c.platform.twoPane)
-        SideEffect { chats.wide = wide }
         val selected = chats.selected
-        // Narrowed back to one pane with a chat open beside the list: it stays open, on its own screen.
-        LaunchedEffect(wide) {
-            if (!wide && selected != null) {
-                chats.selected = null
-                nav.navigate("chat/$selected")
-            }
-        }
         if (!wide) {
             MainTabs(c, nav, banner)
         } else {

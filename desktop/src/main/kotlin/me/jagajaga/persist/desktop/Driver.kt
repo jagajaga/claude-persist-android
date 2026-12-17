@@ -117,6 +117,7 @@ class Driver(private val dir: File, private val c: Container, private val window
             // The component that really listens is inside the layer (its canvas).
             val target = javax.swing.SwingUtilities.getDeepestComponentAt(layer, x, y) ?: layer
             val at = javax.swing.SwingUtilities.convertPoint(layer, x, y, target)
+            log("click target ${target.javaClass.name} at $at in layer ${layer.width}x${layer.height}")
             val now = System.currentTimeMillis()
             for ((id, count) in listOf(MouseEvent.MOUSE_MOVED to 0, MouseEvent.MOUSE_PRESSED to 1, MouseEvent.MOUSE_RELEASED to 1, MouseEvent.MOUSE_CLICKED to 1)) {
                 val mods = if (id == MouseEvent.MOUSE_MOVED) 0 else InputEvent.BUTTON1_DOWN_MASK
