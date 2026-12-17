@@ -51,6 +51,7 @@ class Container(
     val downloads = me.jagajaga.persist.net.Downloads(cookie = cookie)
 
     init {
+        me.jagajaga.persist.ui.Form.desktop = platform.desk != null
         // Not started here: a push from Google starts the process too, and
         // must not open a connection that then streams every chat to a phone
         // in a pocket. The screen, or the background service, starts it.
@@ -141,7 +142,7 @@ class Container(
 }
 
 /** Asked of the screens from outside them: the menu bar, a keyboard shortcut. */
-enum class AppCommand { NewChat, Settings, CloseChat, Back, SignIn }
+enum class AppCommand { NewChat, Settings, CloseChat, Back, SignIn, ToggleSidebar, Search, NextChat, PreviousChat, Feed, Files, Server }
 
 private const val BACKGROUND_GRACE_MS = 30_000L
 private const val SEND_GRACE_MS = 5 * 60_000L

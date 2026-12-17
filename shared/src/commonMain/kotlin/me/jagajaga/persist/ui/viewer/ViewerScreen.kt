@@ -24,12 +24,22 @@ import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.automirrored.filled.ArrowBack
+import androidx.compose.material.icons.automirrored.filled.KeyboardArrowLeft
+import androidx.compose.material.icons.automirrored.filled.KeyboardArrowRight
+import androidx.compose.foundation.focusable
+import androidx.compose.ui.focus.focusRequester
+import androidx.compose.ui.input.key.Key
+import androidx.compose.ui.input.key.KeyEventType
+import androidx.compose.ui.input.key.key
+import androidx.compose.ui.input.key.onPreviewKeyEvent
+import androidx.compose.ui.input.key.type
+import kotlinx.coroutines.launch
+import me.jagajaga.persist.ui.Form
 import androidx.compose.material.icons.automirrored.filled.OpenInNew
-import androidx.compose.material3.Button
+import me.jagajaga.persist.ui.Button
 import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.Icon
-import androidx.compose.material3.IconButton
+import me.jagajaga.persist.ui.IconButton
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
@@ -93,7 +103,7 @@ private fun GalleryViewer(c: Container, items: List<String>, start: Int, onClose
     // A zoomed picture pans under the finger; only at 1x does a swipe change picture.
     var zoomed by remember { mutableStateOf(false) }
     val current = items[pager.currentPage]
-    Frame(current, onClose, dark = true, title = "${current.substringBefore('?').substringAfterLast('/')}  ·  ${pager.currentPage + 1}/${items.size}") {
+    Frame(current, onClose, dark = true, title = "${current.substringBefore('?').substringAfterLast('/')}  ·  ${pager.currentPage + 1}/${items.size}", more = { if (Form.desktop) Steps(pager) }) {
         HorizontalPager(state = pager, userScrollEnabled = !zoomed, key = { items[it] }, beyondViewportPageCount = 1) { page ->
             val item = items[page]
             Box(Modifier.fillMaxSize()) {
@@ -107,13 +117,36 @@ private fun GalleryViewer(c: Container, items: List<String>, start: Int, onClose
     }
 }
 
+/** The picture before and the one after, which a mouse can't swipe to; the arrow keys do the same. */
 @Composable
-private fun Frame(path: String, onClose: () -> Unit, dark: Boolean = false, title: String? = null, content: @Composable BoxScope.() -> Unit) {
-    val fg = if (dark) Media.fg else Palette.text
+private fun Steps(pager: androidx.compose.foundation.pager.PagerState) {
+    val scope = androidx.compose.runtime.rememberCoroutineScope()
+    val keys = remember { androidx.compose.ui.focus.FocusRequester() }
+    LaunchedEffect(Unit) { runCatching { keys.requestFocus() } }
+    fun go(by: Int) {
+        val to = pager.currentPage + by
+        if (to in 0 until pager.pageCount) scope.launch { pager.scrollToPage(to) }
+    }
+    Row(
+        Modifier.onPreviewKeyEvent { e ->
+            val by = when (e.key) { Key.DirectionLeft -> -1; Key.DirectionRight -> 1; else -> 0 }
+            if (by != 0 && e.type == KeyEventType.KeyDown) go(by)
+            by != 0
+        }.focusRequester(keys).focusable(),
+    ) {
+        IconButton(onClick = { go(-1) }, enabled = pager.currentPage > 0) { Icon(Icons.AutoMirrored.Filled.KeyboardArrowLeft, contentDescription = "Previous", tint = Palette.icon) }
+        IconButton(onClick = { go(1) }, enabled = pager.currentPage < pager.pageCount - 1) { Icon(Icons.AutoMirrored.Filled.KeyboardArrowRight, contentDescription = "Next", tint = Palette.icon) }
+    }
+}
+
+@Composable
+private fun Frame(path: String, onClose: () -> Unit, dark: Boolean = false, title: String? = null, more: @Composable () -> Unit = {}, content: @Composable BoxScope.() -> Unit) {
+    // A desktop's bar is the window's, over a picture too.
+    val fg = if (dark && !Form.desktop) Media.fg else Palette.text
     Column(Modifier.fillMaxSize().background(if (dark) Media.bg else Palette.surface)) {
-        Row(verticalAlignment = Alignment.CenterVertically) {
-            IconButton(onClick = onClose) { Icon(Icons.AutoMirrored.Filled.ArrowBack, contentDescription = "Back", tint = fg) }
+        me.jagajaga.persist.ui.ViewerBar(onClose, tint = fg) {
             Text(title ?: path.substringBefore('?').substringAfterLast('/'), style = Type.title.copy(color = fg), maxLines = 1, overflow = TextOverflow.Ellipsis, modifier = Modifier.weight(1f))
+            more()
             // Save it to the phone's Downloads.
             val c = me.jagajaga.persist.platform.LocalContainer.current
             IconButton(onClick = {

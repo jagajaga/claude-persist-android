@@ -43,4 +43,12 @@ class ChatOrderTest {
         val strip = ChatOrder.strip(chats, "old-blp", max = 2)
         assertEquals(listOf("mid-blp", "old-blp"), strip.map { it.id })
     }
+
+    @Test
+    fun `search finds every word in the title or the folder, whatever the case`() {
+        assertEquals(listOf("old-blp", "mid-blp", "newest-blp"), ChatOrder.matching(chats, "BLOOPER").map { it.id })
+        assertEquals(listOf("mid-blp"), ChatOrder.matching(chats, " blooper  mid ").map { it.id })
+        assertEquals(emptyList<String>(), ChatOrder.matching(chats, "persist mid").map { it.id })
+        assertEquals(chats, ChatOrder.matching(chats, "  "))
+    }
 }

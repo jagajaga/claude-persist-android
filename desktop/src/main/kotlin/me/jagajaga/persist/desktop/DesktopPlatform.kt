@@ -1,16 +1,12 @@
 package me.jagajaga.persist.desktop
 
 import androidx.compose.foundation.layout.BoxScope
-import androidx.compose.foundation.layout.Column
-import androidx.compose.foundation.layout.Arrangement
-import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.ImageBitmap
 import androidx.compose.ui.input.key.onPreviewKeyEvent
-import androidx.compose.ui.unit.dp
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
@@ -20,7 +16,6 @@ import me.jagajaga.persist.data.OutgoingImage
 import me.jagajaga.persist.notify.NoticeDisplay
 import me.jagajaga.persist.platform.Attach
 import me.jagajaga.persist.platform.Platform
-import me.jagajaga.persist.ui.Type
 import okhttp3.OkHttpClient
 import okhttp3.Request
 import java.awt.Desktop
@@ -34,8 +29,16 @@ class DesktopPlatform(
     override val notices: NoticeDisplay = if (paths.isMac) MacNotices() else LogNotices(),
 ) : Platform {
     override val cacheDir: File get() = paths.cache.also { it.mkdirs() }
-    override val twoPane: Boolean = true
+    override val desk = MacDesk(paths.isMac)
     override val enterSends: Boolean = true
+
+    /** Set once the app is put together: what Settings shows, and how the app closes to be replaced. */
+    var updater: Updater? = null
+        set(value) {
+            field = value
+            desk.notice = { value?.let { UpdateNotice(it, ::openInBrowser) { quit() } } }
+        }
+    var quit: () -> Unit = {}
 
     override fun toast(text: String, long: Boolean) = Toasts.show(text, long)
 
@@ -148,10 +151,7 @@ class DesktopPlatform(
 
     @Composable
     override fun UpdateSection(c: Container) {
-        Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
-            Text("App version ${appVersion()}", style = Type.small)
-            Text("New Mac versions come as a .dmg; open it and drag the app over the old one.", style = Type.tiny)
-        }
+        updater?.let { UpdateSection(it, appVersion(), openPage = ::openInBrowser, quit = quit) }
     }
 
     companion object {

@@ -12,6 +12,7 @@ import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.imePadding
 import androidx.compose.foundation.layout.navigationBarsPadding
@@ -43,12 +44,12 @@ import androidx.compose.material.icons.filled.Shield
 import androidx.compose.material.icons.filled.Stop
 import androidx.compose.material.icons.outlined.ChatBubbleOutline
 import androidx.compose.material3.Icon
-import androidx.compose.material3.IconButton
-import androidx.compose.material3.OutlinedButton
-import androidx.compose.material3.Button
+import me.jagajaga.persist.ui.IconButton
+import me.jagajaga.persist.ui.OutlinedButton
+import me.jagajaga.persist.ui.Button
 import androidx.compose.material3.ButtonDefaults
-import androidx.compose.material3.DropdownMenu
-import androidx.compose.material3.DropdownMenuItem
+import me.jagajaga.persist.ui.DropdownMenu
+import me.jagajaga.persist.ui.DropdownMenuItem
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
@@ -75,6 +76,9 @@ import androidx.compose.ui.graphics.SolidColor
 import androidx.compose.ui.platform.LocalUriHandler
 import androidx.compose.ui.text.input.TextFieldValue
 import me.jagajaga.persist.ui.enterSends
+import me.jagajaga.persist.ui.Form
+import me.jagajaga.persist.ui.PaneBar
+import me.jagajaga.persist.ui.hoverFill
 import androidx.compose.ui.text.LinkAnnotation
 import androidx.compose.ui.text.SpanStyle
 import androidx.compose.ui.text.TextLinkStyles
@@ -90,6 +94,7 @@ import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.flow.collectLatest
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 import me.jagajaga.persist.data.Mcp
@@ -149,8 +154,14 @@ fun ChatFrame(
         val board by store.boards.board(sessionId).collectAsState()
         val answered by store.boards.answers.collectAsState()
         val decisions = store.boards.waiting(sessionId, board, answered)
-        TopBar(session, tasks, decisions, onView, onBack, onStop = { scope.launch { runCatching { store.interrupt(sessionId) } } }, onClose = { onCloseTab(sessionId) }, onMove = { onMove(sessionId) })
-        if (strip.isNotEmpty()) ChatStrip(strip, sessionId, onSelect, onCloseTab)
+        val onStop: () -> Unit = { scope.launch { runCatching { store.interrupt(sessionId) } } }
+        if (Form.desktop) {
+            ChatTabs(strip, sessionId, onSelect, onCloseTab)
+            ChatBar(session, tasks, decisions, onView, onStop, onMove = { onMove(sessionId) })
+        } else {
+            TopBar(session, tasks, decisions, onView, onBack, onStop, onClose = { onCloseTab(sessionId) }, onMove = { onMove(sessionId) })
+            if (strip.isNotEmpty()) ChatStrip(strip, sessionId, onSelect, onCloseTab)
+        }
         banner()
         thread()
         val models by store.models.collectAsState()
@@ -194,12 +205,12 @@ fun ChatFrame(
         if (mcpOpen) McpSheet(store, sessionId) { mcpOpen = false }
         if (compactAsk) {
             val engineName = if (Engines.isGemini(session)) "Gemini" else "Claude"
-            androidx.compose.material3.AlertDialog(
+            me.jagajaga.persist.ui.AlertDialog(
                 onDismissRequest = { compactAsk = false },
                 title = { Text("Compact this conversation?") },
                 text = { Text("$engineName summarises the conversation so far to free context. It runs as the next turn.", style = Type.body) },
-                confirmButton = { androidx.compose.material3.TextButton(onClick = { compactAsk = false; store.send(sessionId, "/compact") }) { Text("Compact") } },
-                dismissButton = { androidx.compose.material3.TextButton(onClick = { compactAsk = false }) { Text("Cancel") } },
+                confirmButton = { me.jagajaga.persist.ui.TextButton(onClick = { compactAsk = false; store.send(sessionId, "/compact") }) { Text("Compact") } },
+                dismissButton = { me.jagajaga.persist.ui.TextButton(onClick = { compactAsk = false }) { Text("Cancel") } },
             )
         }
     }
@@ -306,11 +317,12 @@ fun ChatThread(store: Store, sessionId: String, modifier: Modifier = Modifier) {
         // Every picture and video here: a tapped preview opens the viewer on it, swiping through the rest.
         val media = remember(items) { ThreadModel.media(items) }
         androidx.compose.runtime.CompositionLocalProvider(me.jagajaga.persist.ui.viewer.LocalGallery provides media) {
+        ReadingColumn(Modifier.weight(1f).fillMaxWidth(), listState) { side ->
         LazyColumn(
             state = listState,
-            modifier = Modifier.weight(1f).fillMaxWidth(),
-            contentPadding = androidx.compose.foundation.layout.PaddingValues(horizontal = 14.dp, vertical = 10.dp),
-            verticalArrangement = Arrangement.spacedBy(10.dp),
+            modifier = Modifier.fillMaxSize(),
+            contentPadding = androidx.compose.foundation.layout.PaddingValues(horizontal = side, vertical = if (Form.desktop) 18.dp else 10.dp),
+            verticalArrangement = Arrangement.spacedBy(if (Form.desktop) 12.dp else 10.dp),
         ) {
             if (hasEarlier) {
                 item(key = "earlier") {
@@ -342,9 +354,25 @@ fun ChatThread(store: Store, sessionId: String, modifier: Modifier = Modifier) {
             }
         }
         }
+        }
         // Waiting on you: pinned above the input so it is never scrolled past.
         val waiting = remember(items) { ThreadModel.waiting(items) }
         if (waiting.isNotEmpty()) WaitingBar(waiting, gemini = Engines.isGemini(session)) { index -> pinned = false; scope.launch { listState.animateScrollToItem(index + headerRows) } }
+    }
+}
+
+/**
+ * A list of text to read: on a wide window its lines stop growing and stay in
+ * the middle, while the whole pane still scrolls and the bar stays at its edge.
+ * [content] gets how far from each side its rows start.
+ */
+@Composable
+internal fun ReadingColumn(modifier: Modifier, state: androidx.compose.foundation.lazy.LazyListState, content: @Composable (side: androidx.compose.ui.unit.Dp) -> Unit) {
+    if (!Form.desktop) return Box(modifier) { content(Form.edge) }
+    val desk = me.jagajaga.persist.platform.LocalContainer.current.platform.desk
+    androidx.compose.foundation.layout.BoxWithConstraints(modifier) {
+        content(maxOf(Form.edge, (maxWidth - Form.readingWidth) / 2))
+        desk?.run { Scrollbar(state) }
     }
 }
 
@@ -475,6 +503,95 @@ private fun TopBar(session: SessionInfo?, tasks: Boolean, decisions: Int, onView
     }
 }
 
+/**
+ * A desktop's open chats: tabs along the top of the window, the one in view
+ * joined to what is under it. The middle button closes a tab, as in a browser.
+ */
+@Composable
+private fun ChatTabs(strip: List<SessionInfo>, current: String, onSelect: (String) -> Unit, onClose: (String) -> Unit) {
+    val state = rememberLazyListState()
+    val index = strip.indexOfFirst { it.id == current }
+    LaunchedEffect(index, strip.size) {
+        if (index >= 0 && state.layoutInfo.visibleItemsInfo.none { it.index == index && it.offset >= 0 && it.offset + it.size <= state.layoutInfo.viewportEndOffset }) state.animateScrollToItem(index)
+    }
+    PaneBar {
+        LazyRow(
+            state = state,
+            modifier = Modifier.weight(1f, fill = false).padding(start = 8.dp),
+            horizontalArrangement = Arrangement.spacedBy(2.dp),
+            verticalAlignment = Alignment.CenterVertically,
+        ) {
+            items(strip, key = { it.id }) { s ->
+                val on = s.id == current
+                Row(
+                    Modifier
+                        .height(28.dp)
+                        .clip(RoundedCornerShape(6.dp))
+                        .then(if (on) Modifier.background(Palette.track) else Modifier.hoverFill())
+                        .clickable { onSelect(s.id) }
+                        .padding(start = 10.dp, end = 4.dp),
+                    verticalAlignment = Alignment.CenterVertically,
+                ) {
+                    StatusDot(working = s.working, error = s.status == "error", modifier = Modifier.size(7.dp))
+                    Spacer(Modifier.width(7.dp))
+                    Text(
+                        s.title.ifBlank { "Untitled chat" },
+                        style = Type.small.copy(color = if (on) Palette.text else Palette.muted),
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis,
+                        modifier = Modifier.widthIn(max = 190.dp),
+                    )
+                    Engines.tag(s)?.let { Spacer(Modifier.width(5.dp)); me.jagajaga.persist.ui.Badge(it, Palette.accent) }
+                    Spacer(Modifier.width(3.dp))
+                    Box(Modifier.size(18.dp).clip(RoundedCornerShape(4.dp)).hoverFill().clickable { onClose(s.id) }, contentAlignment = Alignment.Center) {
+                        Icon(Icons.Filled.Close, contentDescription = "Close tab", tint = Palette.muted, modifier = Modifier.size(12.dp))
+                    }
+                }
+            }
+        }
+    }
+}
+
+/** Under the tabs: where the chat works, and the chat or its tasks. */
+@Composable
+private fun ChatBar(session: SessionInfo?, tasks: Boolean, decisions: Int, onView: (Boolean) -> Unit, onStop: () -> Unit, onMove: () -> Unit) {
+    Column(Modifier.fillMaxWidth().background(Palette.surface)) {
+        Row(Modifier.fillMaxWidth().height(34.dp).padding(start = 12.dp, end = 12.dp), verticalAlignment = Alignment.CenterVertically) {
+            Text(
+                session?.cwd.orEmpty(),
+                style = Type.tiny.copy(color = Palette.muted),
+                maxLines = 1,
+                overflow = TextOverflow.Ellipsis,
+                modifier = Modifier.clip(RoundedCornerShape(4.dp)).hoverFill()
+                    .clickable(enabled = session != null, onClickLabel = "Move to another folder", onClick = onMove)
+                    .padding(horizontal = 6.dp, vertical = 3.dp),
+            )
+            Spacer(Modifier.weight(1f))
+            if (session?.running == true) {
+                Text("Stop", style = Type.tiny.copy(color = Palette.error, fontWeight = FontWeight.SemiBold), modifier = Modifier.clip(RoundedCornerShape(4.dp)).hoverFill().clickable(onClick = onStop).padding(horizontal = 8.dp, vertical = 4.dp))
+                Spacer(Modifier.width(8.dp))
+            }
+            Row(Modifier.clip(RoundedCornerShape(6.dp)).background(Palette.track).padding(2.dp)) {
+                for (side in listOf(false, true)) {
+                    val on = side == tasks
+                    Row(
+                        Modifier.height(20.dp).clip(RoundedCornerShape(5.dp)).background(if (on) Palette.surface else Color.Transparent)
+                            .clickable(enabled = !on) { onView(side) }.padding(horizontal = 10.dp),
+                        verticalAlignment = Alignment.CenterVertically,
+                    ) {
+                        Text(if (side) "Tasks" else "Chat", style = Type.tiny.copy(color = if (on) Palette.text else Palette.muted, fontWeight = if (on) FontWeight.SemiBold else FontWeight.Normal))
+                        if (side && decisions > 0) {
+                            Spacer(Modifier.width(5.dp))
+                            Text("$decisions", style = Type.tiny.copy(color = Palette.onButton, fontWeight = FontWeight.SemiBold), modifier = Modifier.background(Palette.badge, CircleShape).padding(horizontal = 5.dp))
+                        }
+                    }
+                }
+            }
+        }
+        androidx.compose.material3.HorizontalDivider(color = Palette.hairline)
+    }
+}
+
 /** The chat or its tasks; in the chat, the tasks side counts the decisions waiting on you. */
 @Composable
 private fun ViewSwitch(tasks: Boolean, decisions: Int, onView: (Boolean) -> Unit) {
@@ -516,10 +633,10 @@ private fun PromptBar(text: String, prompts: List<Pair<Int, String>>, onJump: (I
     var open by remember { mutableStateOf(false) }
     Box {
         Row(
-            Modifier.fillMaxWidth().background(Palette.surface).clickable { open = true }.padding(horizontal = 14.dp, vertical = 8.dp),
+            Modifier.fillMaxWidth().background(Palette.surface).clickable { open = true }.padding(horizontal = if (Form.desktop) 18.dp else 14.dp, vertical = if (Form.desktop) 5.dp else 8.dp),
             verticalAlignment = Alignment.CenterVertically,
         ) {
-            Icon(Icons.Filled.Menu, contentDescription = "Jump to a prompt", tint = Palette.accent, modifier = Modifier.size(18.dp))
+            Icon(Icons.Filled.Menu, contentDescription = "Jump to a prompt", tint = Palette.accent, modifier = Modifier.size(if (Form.desktop) 14.dp else 18.dp))
             Spacer(Modifier.width(6.dp))
             Text(text.replace('\n', ' '), style = Type.small.copy(color = Palette.text), maxLines = 1, overflow = TextOverflow.Ellipsis)
         }
@@ -633,9 +750,9 @@ private fun UserBubble(item: ThreadItem.User, onRetry: (String) -> Unit, onDisca
         Column(
             Modifier
                 .fillMaxWidth()
-                .border(1.5.dp, Palette.focus, RoundedCornerShape(12.dp))
-                .background(Palette.surface, RoundedCornerShape(12.dp))
-                .padding(horizontal = 16.dp, vertical = 12.dp),
+                .border(if (Form.desktop) 1.dp else 1.5.dp, Palette.focus, Form.card)
+                .background(Palette.surface, Form.card)
+                .padding(horizontal = if (Form.desktop) 14.dp else 16.dp, vertical = if (Form.desktop) 9.dp else 12.dp),
             verticalArrangement = Arrangement.spacedBy(6.dp),
         ) {
             // Long-press to select and copy, as in Claude's answers.
@@ -808,9 +925,9 @@ private fun CardFrame(agent: String?, onTap: () -> Unit, content: @Composable an
     Column(
         Modifier
             .fillMaxWidth()
-            .border(1.dp, agent?.let { agentColor(it).copy(alpha = 0.6f) } ?: Palette.border, RoundedCornerShape(12.dp))
-            .background(Palette.surface, RoundedCornerShape(12.dp))
-            .clip(RoundedCornerShape(12.dp))
+            .border(1.dp, agent?.let { agentColor(it).copy(alpha = 0.6f) } ?: Palette.border, Form.card)
+            .background(Palette.surface, Form.card)
+            .clip(Form.card)
             .agentStripe(agent)
             .clickable(onClick = onTap)
             .padding(horizontal = 14.dp, vertical = 11.dp),
@@ -941,8 +1058,8 @@ private fun PermissionCard(item: ThreadItem.Permission, onAnswer: (Boolean) -> U
     Column(
         Modifier
             .fillMaxWidth()
-            .border(1.5.dp, if (item.resolved) Palette.border else Palette.warn, RoundedCornerShape(12.dp))
-            .background(Palette.surface, RoundedCornerShape(12.dp))
+            .border(1.5.dp, if (item.resolved) Palette.border else Palette.warn, Form.card)
+            .background(Palette.surface, Form.card)
             .padding(14.dp),
         verticalArrangement = Arrangement.spacedBy(8.dp),
     ) {
@@ -979,8 +1096,8 @@ private fun QuestionCard(item: ThreadItem.Question, onAnswer: (Map<String, Strin
     Column(
         Modifier
             .fillMaxWidth()
-            .border(1.5.dp, if (item.resolved) Palette.border else Palette.focus, RoundedCornerShape(12.dp))
-            .background(Palette.surface, RoundedCornerShape(12.dp))
+            .border(1.5.dp, if (item.resolved) Palette.border else Palette.focus, Form.card)
+            .background(Palette.surface, Form.card)
             .padding(14.dp),
         verticalArrangement = Arrangement.spacedBy(10.dp),
     ) {
@@ -993,8 +1110,8 @@ private fun QuestionCard(item: ThreadItem.Question, onAnswer: (Map<String, Strin
                 Column(
                     Modifier
                         .fillMaxWidth()
-                        .border(1.dp, if (selected) Palette.focus else Palette.border, RoundedCornerShape(10.dp))
-                        .background(if (selected) Palette.accentSoft else Palette.surface, RoundedCornerShape(10.dp))
+                        .border(1.dp, if (selected) Palette.focus else Palette.border, Form.card)
+                        .background(if (selected) Palette.accentSoft else Palette.surface, Form.card)
                         .clickable(enabled = !item.resolved) {
                             if (oneTap) {
                                 onAnswer(mapOf(q.question to label))
@@ -1085,6 +1202,13 @@ private fun Composer(
     // Each chat keeps what you had typed into it, across swipes to other chats.
     val textState = rememberTextFieldState(Drafts.get(draftKey))
     DisposableEffect(draftKey) { onDispose { Drafts.put(draftKey, textState.text.toString()) } }
+    // As you type too, a moment after you pause: the app may be quit from here.
+    LaunchedEffect(draftKey) {
+        androidx.compose.runtime.snapshotFlow { textState.text.toString() }.collectLatest {
+            kotlinx.coroutines.delay(400)
+            Drafts.put(draftKey, it)
+        }
+    }
     val text = textState.text.toString()
     val focus = remember { androidx.compose.ui.focus.FocusRequester() }
     LaunchedEffect(ask) {
@@ -1120,6 +1244,7 @@ private fun Composer(
         }
         onSend(typed.trim(), images.toList(), files.toList())
         textState.clearText()
+        Drafts.put(draftKey, "")
         images.clear()
         files.clear()
     }
@@ -1144,8 +1269,8 @@ private fun Composer(
         Box {
             Box(
                 Modifier
-                    .size(36.dp)
-                    .border(1.dp, Palette.border, RoundedCornerShape(10.dp))
+                    .size(if (Form.desktop) 28.dp else 36.dp)
+                    .border(1.dp, Palette.border, RoundedCornerShape(if (Form.desktop) 7.dp else 10.dp))
                     .clickable { attachMenu = true },
                 contentAlignment = Alignment.Center,
             ) { Text("+", style = Type.title) }
@@ -1172,12 +1297,15 @@ private fun Composer(
             contentAlignment = Alignment.Center,
         ) { Icon(Icons.Filled.ArrowUpward, contentDescription = "Send", tint = Palette.onButton, modifier = Modifier.size(size * 0.54f)) }
     }
-    Column(
+    val round = RoundedCornerShape(if (Form.desktop) 10.dp else 16.dp)
+    Box(Modifier.fillMaxWidth(), contentAlignment = Alignment.Center) { Column(
         Modifier
+            // Its edges are the conversation's, on a window of any width.
+            .widthIn(max = Form.readingWidth + Form.edge * 2)
             .fillMaxWidth()
-            .padding(10.dp)
-            .border(1.5.dp, Palette.focus, RoundedCornerShape(16.dp))
-            .background(Palette.surface, RoundedCornerShape(16.dp))
+            .padding(horizontal = if (Form.desktop) Form.edge else 10.dp, vertical = if (Form.desktop) 12.dp else 10.dp)
+            .border(if (Form.desktop) 1.dp else 1.5.dp, Palette.focus, round)
+            .background(Palette.surface, round)
             .padding(horizontal = if (oneLine) 8.dp else 12.dp, vertical = if (oneLine) 6.dp else 10.dp),
     ) {
         attachError?.let { Text(it, style = Type.tiny.copy(color = Palette.error), modifier = Modifier.padding(bottom = 4.dp)) }
@@ -1212,7 +1340,7 @@ private fun Composer(
             Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(10.dp)) {
                 attach()
                 field(Modifier.weight(1f))
-                send(44.dp)
+                send(if (Form.desktop) 30.dp else 44.dp)
             }
         } else {
             field(Modifier.fillMaxWidth())
@@ -1225,10 +1353,10 @@ private fun Composer(
                     maxLines = 1,
                     overflow = TextOverflow.Ellipsis,
                     modifier = Modifier
-                        .widthIn(max = 150.dp)
+                        .widthIn(max = if (Form.desktop) 320.dp else 150.dp)
                         .border(1.dp, Palette.border, RoundedCornerShape(50))
                         .clickable(enabled = session != null, onClick = onOptions)
-                        .padding(horizontal = 12.dp, vertical = 7.dp),
+                        .padding(horizontal = 12.dp, vertical = if (Form.desktop) 4.dp else 7.dp),
                 )
                 contextFill?.let { Box(Modifier.clickable(onClick = onCompact).padding(4.dp)) { ContextRing(it) } }
                 if (places.isNotEmpty()) PlacesChip(places)
@@ -1245,7 +1373,7 @@ private fun Composer(
                 }
                 Box(
                     Modifier
-                        .size(40.dp)
+                        .size(if (Form.desktop) 30.dp else 40.dp)
                         .background(fill, CircleShape)
                         .border(1.dp, if (level == me.jagajaga.persist.data.PermissionLevel.Ask) Palette.border else fill, CircleShape)
                         .clickable(enabled = session != null, onClick = onToggleBypass),
@@ -1255,13 +1383,13 @@ private fun Composer(
                         if (level == me.jagajaga.persist.data.PermissionLevel.SuperBypass) Icons.Filled.Bolt else Icons.Filled.Shield,
                         contentDescription = "Permissions: ${level.label}",
                         tint = if (level == me.jagajaga.persist.data.PermissionLevel.Ask) Palette.muted else Palette.onButton,
-                        modifier = Modifier.size(20.dp),
+                        modifier = Modifier.size(if (Form.desktop) 16.dp else 20.dp),
                     )
                 }
-                send(52.dp)
+                send(if (Form.desktop) 30.dp else 52.dp)
             }
         }
-    }
+    } }
 }
 
 /** How full the context window is, as the panel's ring. */

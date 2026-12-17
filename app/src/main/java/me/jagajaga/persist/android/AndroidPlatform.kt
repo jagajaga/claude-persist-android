@@ -34,7 +34,7 @@ class AndroidPlatform(context: Context) : Platform {
     private val app: Context = context.applicationContext
 
     override val cacheDir: File get() = app.cacheDir
-    override val twoPane: Boolean = false
+    override val desk: me.jagajaga.persist.platform.Desk? = null
     override val enterSends: Boolean = false
     override val notices: NoticeDisplay = AndroidNotices(app)
 

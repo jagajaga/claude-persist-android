@@ -10,11 +10,10 @@ import javax.swing.JFrame
 /** The parts of the window and menus that belong to macOS. */
 object MacChrome {
     /** The height of a Mac title bar, where the traffic lights sit. */
-    val TITLE_BAR_HEIGHT = 28.dp
 
     fun appearance(theme: ThemeChoice): String = if (theme.scheme.dark) "NSAppearanceNameDarkAqua" else "NSAppearanceNameAqua"
 
-    /** The app draws its own title strip under transparent window chrome (see TitleStrip). */
+    /** The app draws its own title strip under transparent window chrome (PaneBar and the sidebar leave room for its buttons). */
     fun unifiedTitleBar(window: JFrame) {
         val root = window.rootPane
         root.putClientProperty("apple.awt.fullWindowContent", true)

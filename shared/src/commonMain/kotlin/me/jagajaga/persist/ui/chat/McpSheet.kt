@@ -28,21 +28,20 @@ import androidx.compose.material.icons.filled.KeyboardArrowDown
 import androidx.compose.material.icons.filled.KeyboardArrowRight
 import androidx.compose.material.icons.filled.MoreVert
 import androidx.compose.material.icons.filled.Refresh
-import androidx.compose.material3.Button
+import me.jagajaga.persist.ui.Button
 import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.CircularProgressIndicator
-import androidx.compose.material3.DropdownMenu
-import androidx.compose.material3.DropdownMenuItem
+import me.jagajaga.persist.ui.DropdownMenu
+import me.jagajaga.persist.ui.DropdownMenuItem
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
-import androidx.compose.material3.IconButton
-import androidx.compose.material3.ModalBottomSheet
-import androidx.compose.material3.OutlinedButton
+import me.jagajaga.persist.ui.IconButton
+import me.jagajaga.persist.ui.Sheet
+import me.jagajaga.persist.ui.OutlinedButton
 import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Text
-import androidx.compose.material3.TextButton
-import androidx.compose.material3.rememberModalBottomSheetState
+import me.jagajaga.persist.ui.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
@@ -202,11 +201,7 @@ fun McpSheet(store: Store, sessionId: String, onDismiss: () -> Unit) {
         override fun toggleFold() { state = state.copy(foldOpen = !state.foldOpen) }
     }
 
-    ModalBottomSheet(
-        onDismissRequest = onDismiss,
-        containerColor = Palette.surface,
-        sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true),
-    ) {
+    Sheet(onDismissRequest = onDismiss, full = true) {
         McpSheetContent(state, actions, Modifier.verticalScroll(rememberScrollState()).padding(bottom = 16.dp).navigationBarsPadding())
     }
 }

@@ -12,6 +12,7 @@ import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
@@ -29,8 +30,8 @@ import androidx.compose.material.icons.filled.CreateNewFolder
 import androidx.compose.material.icons.filled.Link
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
-import androidx.compose.material3.IconButton
-import androidx.compose.material3.OutlinedButton
+import me.jagajaga.persist.ui.IconButton
+import me.jagajaga.persist.ui.OutlinedButton
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
@@ -55,7 +56,7 @@ import me.jagajaga.persist.data.Store
  * that pages through it, so a large log loads a piece at a time on a bad link.
  */
 @Composable
-fun FilesScreen(store: Store, startPath: String, pickFolder: ((String) -> Unit)? = null, startChatIn: ((String) -> Unit)? = null) {
+fun FilesScreen(store: Store, startPath: String, pickFolder: ((String) -> Unit)? = null, startChatIn: ((String) -> Unit)? = null, title: @Composable () -> Unit = {}) {
     var path by remember { mutableStateOf(startPath) }
     var listing by remember { mutableStateOf<FsListing?>(null) }
     var error by remember { mutableStateOf<String?>(null) }
@@ -88,9 +89,11 @@ fun FilesScreen(store: Store, startPath: String, pickFolder: ((String) -> Unit)?
         return
     }
 
-    Column(Modifier.fillMaxSize().background(Palette.page)) {
+    Column(Modifier.fillMaxSize().background(if (Form.desktop) Palette.surface else Palette.page)) {
+        title()
         Row(
-            Modifier.fillMaxWidth().background(Palette.surface).padding(end = 12.dp),
+            Modifier.fillMaxWidth().background(Palette.surface).padding(start = if (Form.desktop) 10.dp else 0.dp, end = 12.dp, top = if (Form.desktop) 4.dp else 0.dp, bottom = if (Form.desktop) 4.dp else 0.dp),
+            horizontalArrangement = androidx.compose.foundation.layout.Arrangement.spacedBy(if (Form.desktop) 6.dp else 0.dp),
             verticalAlignment = Alignment.CenterVertically,
         ) {
             IconButton(onClick = { listing?.parent?.let { go(it) } }, enabled = listing?.parent != null) {
@@ -116,7 +119,7 @@ fun FilesScreen(store: Store, startPath: String, pickFolder: ((String) -> Unit)?
                         .onFailure { problem = it.message }
                 }
             }
-            androidx.compose.material3.AlertDialog(
+            me.jagajaga.persist.ui.AlertDialog(
                 onDismissRequest = { naming = false },
                 title = { Text("New folder in ${path.trimEnd('/').substringAfterLast('/').ifEmpty { "/" }}") },
                 text = {
@@ -127,24 +130,26 @@ fun FilesScreen(store: Store, startPath: String, pickFolder: ((String) -> Unit)?
                 },
                 confirmButton = {
                     Row {
-                        androidx.compose.material3.TextButton(enabled = ok, onClick = { create {} }) { Text("Create") }
+                        me.jagajaga.persist.ui.TextButton(enabled = ok, onClick = { create {} }) { Text("Create") }
                         // Starting a chat: make its folder and go straight into it.
                         startChatIn?.let { start ->
-                            androidx.compose.material3.TextButton(enabled = ok, onClick = { create(start) }) { Text("Create and start chat") }
+                            me.jagajaga.persist.ui.TextButton(enabled = ok, onClick = { create(start) }) { Text("Create and start chat") }
                         }
                     }
                 },
-                dismissButton = { androidx.compose.material3.TextButton(onClick = { naming = false }) { Text("Cancel") } },
+                dismissButton = { me.jagajaga.persist.ui.TextButton(onClick = { naming = false }) { Text("Cancel") } },
             )
         }
+        if (Form.desktop) HorizontalDivider(color = Palette.hairline)
         error?.let { Text(it, style = Type.small.copy(color = Palette.error), modifier = Modifier.padding(14.dp)) }
         val entries = listing?.entries.orEmpty().let { all -> if (pickFolder != null) all.filter { it.isDir } else all }
-        LazyColumn(Modifier.fillMaxSize(), state = listState) {
+        Box(Modifier.fillMaxSize()) { LazyColumn(Modifier.fillMaxSize(), state = listState) {
             items(entries, key = { it.name }) { entry ->
                 Row(
                     Modifier
                         .fillMaxWidth()
                         .background(Palette.surface)
+                        .hoverFill()
                         .clickable {
                             if (entry.isDir) {
                                 go(path.trimEnd('/') + "/" + entry.name)
@@ -156,7 +161,8 @@ fun FilesScreen(store: Store, startPath: String, pickFolder: ((String) -> Unit)?
                                 viewing = entry
                             }
                         }
-                        .padding(horizontal = 16.dp, vertical = 11.dp),
+                        .heightIn(min = if (Form.desktop) 32.dp else 0.dp)
+                        .padding(horizontal = 16.dp, vertical = if (Form.desktop) 2.dp else 11.dp),
                     verticalAlignment = Alignment.CenterVertically,
                 ) {
                     Icon(
@@ -167,7 +173,7 @@ fun FilesScreen(store: Store, startPath: String, pickFolder: ((String) -> Unit)?
                         },
                         contentDescription = null,
                         tint = if (entry.isDir) Palette.accent else Palette.muted,
-                        modifier = Modifier.size(20.dp),
+                        modifier = Modifier.size(if (Form.desktop) 16.dp else 20.dp),
                     )
                     Spacer(Modifier.width(12.dp))
                     Text(entry.name, style = Type.body, maxLines = 1, overflow = TextOverflow.Ellipsis, modifier = Modifier.weight(1f))
@@ -182,10 +188,11 @@ fun FilesScreen(store: Store, startPath: String, pickFolder: ((String) -> Unit)?
                         }) { Icon(Icons.Filled.Download, contentDescription = "Download ${entry.name}", tint = Palette.muted) }
                     }
                 }
-                HorizontalDivider(color = Palette.border, modifier = Modifier.padding(start = 48.dp))
+                if (!Form.desktop) HorizontalDivider(color = Palette.border, modifier = Modifier.padding(start = 48.dp))
             }
             if (listing?.truncated == true) item { Text("…list truncated", style = Type.tiny, modifier = Modifier.padding(14.dp)) }
         }
+        c.platform.desk?.run { Scrollbar(listState) } }
     }
 }
 
@@ -208,8 +215,7 @@ fun TextFileViewer(store: Store, filePath: String, onClose: () -> Unit) {
     LaunchedEffect(filePath) { loadNext() }
 
     Column(Modifier.fillMaxSize().background(Palette.surface)) {
-        Row(verticalAlignment = Alignment.CenterVertically) {
-            IconButton(onClick = onClose) { Icon(Icons.AutoMirrored.Filled.ArrowBack, contentDescription = "Back") }
+        ViewerBar(onClose) {
             Text(filePath.substringAfterLast('/'), style = Type.title, maxLines = 1, overflow = TextOverflow.Ellipsis, modifier = Modifier.weight(1f))
             pages.firstOrNull()?.let { Text(bytes(it.size), style = Type.tiny, modifier = Modifier.padding(end = 14.dp)) }
         }

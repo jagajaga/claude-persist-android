@@ -20,13 +20,13 @@ import androidx.compose.material.icons.filled.Download
 import androidx.compose.material.icons.filled.Folder
 import androidx.compose.material.icons.filled.Memory
 import androidx.compose.material.icons.filled.Settings
-import androidx.compose.material3.Button
+import me.jagajaga.persist.ui.Button
 import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.Icon
-import androidx.compose.material3.IconButton
+import me.jagajaga.persist.ui.IconButton
 import androidx.compose.material3.NavigationBar
 import androidx.compose.material3.NavigationBarItem
-import androidx.compose.material3.OutlinedButton
+import me.jagajaga.persist.ui.OutlinedButton
 import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Scaffold
 import androidx.compose.material3.Text
@@ -40,7 +40,7 @@ import me.jagajaga.persist.ui.viewer.AppUriHandler
 import me.jagajaga.persist.ui.viewer.ViewerScreen
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.foundation.verticalScroll
-import androidx.compose.material3.TextButton
+import me.jagajaga.persist.ui.TextButton
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableIntStateOf
@@ -51,6 +51,7 @@ import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.scale
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.navigation.NavHostController
@@ -84,37 +85,38 @@ import me.jagajaga.persist.ui.viewer.uriEncode
 
 /** No server yet (a fresh install, or an update from a version with one built in): ask for it first. */
 /**
- * Where a chat opens: on its own screen, or -- in a window wide enough for
- * two panes -- beside the chat list, which stays where it was.
+ * Where a chat opens: on its own screen on a phone, or beside the sidebar,
+ * which stays, in a desktop window.
  */
-private class ChatNav(val nav: NavHostController) {
-    var wide by mutableStateOf(false)
-
-    /** The chat in view beside the list, in two panes; a swipe between tabs moves it. */
+internal class ChatNav(val nav: NavHostController) {
+    /** The chat in view beside the sidebar; a switch between tabs moves it. */
     var selected by mutableStateOf<String?>(null)
 
-    /** Counts chats opened beside the list: each is a new pager, a swipe is not. */
+    /** Counts chats opened from the sidebar: each is a new pager, a switch is not. */
     var opened by androidx.compose.runtime.mutableIntStateOf(0)
         private set
 
-    fun openBeside(id: String) {
-        if (id == selected) return
-        selected = id
-        opened++
-    }
+    /** The tabs of the chat in view, while there is one, for the keys that move between and close them. */
+    var tabs: me.jagajaga.persist.ui.chat.TabKeys? = null
 
     fun open(id: String) {
-        if (wide) {
-            openBeside(id)
-            if (nav.currentDestination?.route != "main") nav.popBackStack("main", inclusive = false)
-        } else {
-            nav.navigate("chat/$id")
+        if (!Form.desktop) return nav.navigate("chat/$id")
+        if (id != selected) {
+            selected = id
+            opened++
         }
+        if (nav.currentDestination?.route != "main") nav.popBackStack("main", inclusive = false)
     }
 
     /** From a screen that made the chat (New chat, Import): that screen goes, the chat opens. */
     fun openInstead(id: String) {
-        if (wide) open(id) else { nav.popBackStack(); nav.navigate("chat/$id") }
+        if (Form.desktop) open(id) else { nav.popBackStack(); nav.navigate("chat/$id") }
+    }
+
+    /** A place in the sidebar: in place of any other, with the chat still under it. */
+    fun go(route: String) = nav.navigate(route) {
+        popUpTo("main")
+        launchSingleTop = true
     }
 }
 
@@ -142,6 +144,7 @@ private fun App(c: Container, onNothingToClose: () -> Unit) {
     me.jagajaga.persist.ui.Pulse.Driver()
     val nav = rememberNavController()
     val chats = remember(nav) { ChatNav(nav) }
+    val window = remember { DeskWindow(c) }
     val state by c.gateway.state.collectAsState()
     val outgoing by c.store.outgoing.collectAsState()
     val route = nav.currentBackStackEntryAsState().value?.destination?.route
@@ -157,7 +160,7 @@ private fun App(c: Container, onNothingToClose: () -> Unit) {
             // Over whatever is open, a chat included: back to the list, then
             // that chat. "Single top" kept a chat already on screen there,
             // so a notification for another chat opened the wrong one.
-            if (chats.wide) chats.open(id) else nav.navigate("chat/$id") { popUpTo("main") }
+            if (Form.desktop) chats.open(id) else nav.navigate("chat/$id") { popUpTo("main") }
             c.pendingOpen.value = null
         }
     }
@@ -167,14 +170,21 @@ private fun App(c: Container, onNothingToClose: () -> Unit) {
         c.commands.collect { command ->
             val at = nav.currentDestination?.route ?: return@collect
             when (command) {
-                AppCommand.NewChat -> if (at != "new") nav.navigate("new")
-                AppCommand.Settings -> if (at != "settings") nav.navigate("settings")
+                AppCommand.NewChat -> if (at != "new") chats.go("new")
+                AppCommand.Settings -> if (at != "settings") chats.go("settings")
+                AppCommand.Feed -> if (at != "feed") chats.go("feed")
+                AppCommand.Files -> if (at != "files") chats.go("files")
+                AppCommand.Server -> if (at != "server") chats.go("server")
+                AppCommand.ToggleSidebar -> window.toggle()
+                AppCommand.Search -> window.search()
+                AppCommand.NextChat -> if (at == "main") chats.tabs?.step?.invoke(1)
+                AppCommand.PreviousChat -> if (at == "main") chats.tabs?.step?.invoke(-1)
                 AppCommand.CloseChat -> when {
-                    at != null && at != "main" -> nav.popBackStack()
-                    chats.selected != null -> chats.selected = null
+                    at != "main" -> nav.popBackStack()
+                    chats.selected != null -> chats.tabs?.close?.invoke() ?: run { chats.selected = null }
                     else -> onNothingToClose()
                 }
-                AppCommand.Back -> if (at != null && at != "main") nav.popBackStack()
+                AppCommand.Back -> if (at != "main") nav.popBackStack()
                 AppCommand.SignIn -> if (at != "login") nav.navigate("login")
             }
         }
@@ -210,35 +220,76 @@ private fun App(c: Container, onNothingToClose: () -> Unit) {
         me.jagajaga.persist.ui.viewer.LinkRouter.fallback = { runCatching { systemHandler.openUri(it) } }
         onDispose { if (me.jagajaga.persist.ui.viewer.LinkRouter.handler === uriHandler) me.jagajaga.persist.ui.viewer.LinkRouter.handler = null }
     }
-    CompositionLocalProvider(LocalUriHandler provides uriHandler, LocalChats provides chats) {
-    Column(Modifier.fillMaxSize().background(Palette.page).statusBarsPadding()) {
-        StatsBar(c.store, onOpen = { nav.navigate("server") { launchSingleTop = true } })
-        androidx.compose.foundation.layout.BoxWithConstraints(Modifier.weight(1f)) {
-        val wide = Layout.twoPane(maxWidth, c.platform.twoPane)
-        SideEffect { chats.wide = wide }
-        // The window changed between one pane and two: the open chat stays open, beside the list or on its own.
-        LaunchedEffect(wide, route) {
-            if (wide && route == "chat/{id}") {
-                val id = nav.currentBackStackEntry?.arguments?.getString("id")
-                if (id != null) {
-                    nav.popBackStack("main", inclusive = false)
-                    chats.openBeside(id)
-                }
-            } else if (!wide && route == "main") {
-                chats.selected?.let { id ->
-                    chats.selected = null
-                    nav.navigate("chat/$id")
-                }
+    CompositionLocalProvider(LocalUriHandler provides uriHandler, LocalChats provides chats, LocalDeskWindow provides window.takeIf { Form.desktop }) {
+        if (Form.desktop) {
+            val scope = rememberCoroutineScope()
+            val actions = remember(c, chats) { sidebarActions(c, chats, window, scope) }
+            DeskShell(
+                window,
+                sidebar = { Sidebar(c, route, chats.selected, actions, banner) },
+                status = { StatsBar(c.store, onOpen = { chats.go("server") }) },
+            ) { Screens(c, nav, chats, banner) }
+        } else {
+            Column(Modifier.fillMaxSize().background(Palette.page).statusBarsPadding()) {
+                StatsBar(c.store, onOpen = { nav.navigate("server") { launchSingleTop = true } })
+                Box(Modifier.weight(1f)) { Screens(c, nav, chats, banner) }
             }
         }
-        NavHost(nav, startDestination = "main") {
+    }
+}
+
+/** What the sidebar's rows and menus do. */
+private fun sidebarActions(c: Container, chats: ChatNav, window: DeskWindow, scope: kotlinx.coroutines.CoroutineScope) = SidebarActions(
+    go = { window.over = false; chats.go(it) },
+    open = { window.over = false; chats.open(it.id) },
+    newChat = { window.over = false; chats.go("new") },
+    newHere = { s -> window.over = false; scope.launch { newChatLike(c, s) { chats.open(it) } } },
+    fork = { s -> window.over = false; scope.launch { forkChat(c, s) { chats.open(it) } } },
+    rename = { s, title -> scope.launch { runCatching { c.store.rename(s.id, title) } } },
+    delete = { s -> scope.launch { runCatching { c.store.delete(s.id) } } },
+)
+
+/** Another chat in this one's folder: on Gemini too, when this one is. */
+private suspend fun newChatLike(c: Container, s: me.jagajaga.persist.data.SessionInfo, open: (String) -> Unit) {
+    runCatching { c.store.createSession(s.cwd, s.cwd.trimEnd('/').substringAfterLast('/') + "-", s.engine?.takeIf { it == Engines.GEMINI }) }
+        .onSuccess { open(it.id) }
+        .onFailure { c.platform.toast("Couldn't start a chat: ${it.message}", long = true) }
+}
+
+private suspend fun forkChat(c: Container, s: me.jagajaga.persist.data.SessionInfo, open: (String) -> Unit) {
+    runCatching { c.store.fork(s.id) }
+        .onSuccess { open(it.id) }
+        .onFailure { c.platform.toast("Couldn't fork: ${it.message}", long = true) }
+}
+
+/** Every screen, and the way between them. */
+@Composable
+private fun Screens(c: Container, nav: NavHostController, chats: ChatNav, banner: @Composable () -> Unit) {
+    // On a desktop a screen is simply there, as a tab is; a phone fades between them.
+    val still = Form.desktop
+        NavHost(
+            nav,
+            startDestination = "main",
+            enterTransition = { if (still) androidx.compose.animation.EnterTransition.None else androidx.compose.animation.fadeIn(androidx.compose.animation.core.tween(700)) },
+            exitTransition = { if (still) androidx.compose.animation.ExitTransition.None else androidx.compose.animation.fadeOut(androidx.compose.animation.core.tween(700)) },
+        ) {
             composable("server") {
                 Column(Modifier.fillMaxSize()) {
-                    Row(verticalAlignment = Alignment.CenterVertically) {
-                        IconButton(onClick = { nav.popBackStack() }) { Icon(Icons.AutoMirrored.Filled.ArrowBack, contentDescription = "Back") }
-                        Text("Server", style = Type.title.copy(fontWeight = FontWeight.SemiBold))
-                    }
+                    ScreenTitle("Server", back = { nav.popBackStack() }, deep = false)
                     StatsScreen(c.store)
+                }
+            }
+            if (Form.desktop) {
+                composable("feed") {
+                    val feed by c.store.feed.collectAsState()
+                    Column(Modifier.fillMaxSize()) {
+                        ScreenTitle("Feed", back = null)
+                        FeedScreen(c.store, feed) { id -> openFromFeed(c, chats, id) }
+                    }
+                }
+                composable("files") {
+                    // The title is the list's, so that a file opened from it has the top to itself.
+                    FilesScreen(c.store, startPath = homeGuess(c), title = { ScreenTitle("Files", back = null) })
                 }
             }
             composable("move/{id}") { entry ->
@@ -254,7 +305,7 @@ private fun App(c: Container, onNothingToClose: () -> Unit) {
             ) { entry ->
                 ViewerScreen(c, entry.arguments?.getString("path") ?: "/", line = entry.arguments?.getInt("line")?.takeIf { it > 0 }) { nav.popBackStack() }
             }
-            composable("main") { MainPanes(c, nav, chats, banner) }
+            composable("main") { if (Form.desktop) OpenChat(c, nav, chats) else MainTabs(c, nav, banner) }
             composable("chat/{id}") { entry ->
                 val id = entry.arguments?.getString("id") ?: return@composable
                 ChatPager(c.store, id, onBack = { nav.popBackStack() }, onMove = { sid -> nav.navigate("move/$sid") }, banner = banner)
@@ -269,55 +320,45 @@ private fun App(c: Container, onNothingToClose: () -> Unit) {
             composable("settings") { SettingsScreen(c, nav) }
             composable("import") { ImportScreen(c, nav) }
         }
-        }
-    }
-    }
+}
+
+/** What was tapped in the feed is a message, so the chat and not its tasks. */
+private fun openFromFeed(c: Container, chats: ChatNav, id: String) {
+    c.store.boards.showTasks(id, false)
+    chats.open(id)
 }
 
 private enum class Tab(val label: String) { Chats("Chats"), Feed("Feed"), Files("Files"), Server("Server") }
 
+/** A desktop window beside its sidebar: the chat that is open, if one is. */
 @Composable
-private fun MainPanes(c: Container, nav: NavHostController, chats: ChatNav, banner: @Composable () -> Unit) {
-    androidx.compose.foundation.layout.BoxWithConstraints(Modifier.fillMaxSize()) {
-        val wide = Layout.twoPane(maxWidth, c.platform.twoPane)
-        val selected = chats.selected
-        if (!wide) {
-            MainTabs(c, nav, banner)
-        } else {
-            Row(Modifier.fillMaxSize()) {
-                Box(Modifier.width(Layout.LIST_WIDTH).fillMaxHeight()) { MainTabs(c, nav, banner) }
-                androidx.compose.material3.VerticalDivider(color = Palette.border)
-                Box(Modifier.weight(1f).fillMaxHeight()) {
-                    if (selected != null) {
-                        // Keyed: a chat opened from the list is a new pager, starting at that chat.
-                        androidx.compose.runtime.key(chats.opened) {
-                            val start = remember { selected }
-                            ChatPager(
-                                c.store,
-                                start,
-                                onBack = { chats.selected = null },
-                                onMove = { sid -> nav.navigate("move/$sid") },
-                                beside = true,
-                                onShown = { if (chats.selected != null) chats.selected = it },
-                                banner = {},
-                            )
-                        }
-                    } else {
-                        NoChatOpen()
-                    }
-                }
-            }
-        }
+private fun OpenChat(c: Container, nav: NavHostController, chats: ChatNav) {
+    val selected = chats.selected ?: return NoChatOpen()
+    // Keyed: a chat opened from the sidebar is a new pager, starting at that chat.
+    androidx.compose.runtime.key(chats.opened) {
+        val start = remember { selected }
+        ChatPager(
+            c.store,
+            start,
+            onBack = { chats.selected = null },
+            onMove = { sid -> nav.navigate("move/$sid") },
+            onShown = { if (chats.selected != null) chats.selected = it },
+            onTabs = { chats.tabs = it },
+            banner = {},
+        )
     }
 }
 
-/** The empty side of two panes, before a chat is picked. */
+/** Before a chat is picked. */
 @Composable
 private fun NoChatOpen() {
-    Box(Modifier.fillMaxSize().background(Palette.page), contentAlignment = Alignment.Center) {
-        Column(horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.spacedBy(6.dp)) {
-            Text("No chat open", style = Type.title.copy(color = Palette.muted))
-            Text("Pick one from the list, or start a new one.", style = Type.small.copy(color = Palette.faint))
+    Column(Modifier.fillMaxSize().background(Palette.page)) {
+        PaneBar {}
+        Box(Modifier.weight(1f).fillMaxWidth(), contentAlignment = Alignment.Center) {
+            Column(horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.spacedBy(6.dp)) {
+                Text("No chat open", style = Type.title.copy(color = Palette.muted))
+                Text("Pick one from the sidebar, or start a new one.", style = Type.small.copy(color = Palette.faint))
+            }
         }
     }
 }
@@ -377,34 +418,20 @@ private fun MainTabs(c: Container, nav: NavHostController, banner: @Composable (
                         sessions,
                         geminiModels = geminiModels,
                         onOpen = { chats.open(it.id) },
-                        selected = chats.selected,
                         onNew = { nav.navigate("new") },
                         viewed = viewed,
                         usage = usage?.let { u -> me.jagajaga.persist.ui.chat.Options.usageLine(u.windows) },
                         onRename = { s, title -> scope.launch { runCatching { c.store.rename(s.id, title) } } },
                         onDelete = { s -> scope.launch { runCatching { c.store.delete(s.id) } } },
                         onNewHere = { s ->
-                            scope.launch {
-                                // Another chat like this one: on Gemini too, when this one is.
-                                runCatching { c.store.createSession(s.cwd, s.cwd.trimEnd('/').substringAfterLast('/') + "-", s.engine?.takeIf { it == Engines.GEMINI }) }
-                                    .onSuccess { info -> chats.open(info.id) }
-                                    .onFailure { c.platform.toast("Couldn't start a chat: ${it.message}", long = true) }
-                            }
+                            scope.launch { newChatLike(c, s) { chats.open(it) } }
                         },
                         onFork = { s ->
-                            scope.launch {
-                                runCatching { c.store.fork(s.id) }
-                                    .onSuccess { info -> chats.open(info.id) }
-                                    .onFailure { c.platform.toast("Couldn't fork: ${it.message}", long = true) }
-                            }
+                            scope.launch { forkChat(c, s) { chats.open(it) } }
                         },
                     )
                 }
-                Tab.Feed -> FeedScreen(c.store, feed) { id ->
-                    // What was tapped is a message, so the chat and not its tasks.
-                    c.store.boards.showTasks(id, false)
-                    chats.open(id)
-                }
+                Tab.Feed -> FeedScreen(c.store, feed) { id -> openFromFeed(c, chats, id) }
                 Tab.Files -> FilesScreen(c.store, startPath = homeGuess(c))
                 Tab.Server -> StatsScreen(c.store)
             }
@@ -438,12 +465,11 @@ private fun NewChat(c: Container, nav: NavHostController) {
     val scope = rememberCoroutineScope()
     val chosen = folder
     Column(Modifier.fillMaxSize().background(Palette.page)) {
-        Row(verticalAlignment = Alignment.CenterVertically) {
-            IconButton(onClick = { if (chosen != null) folder = null else nav.popBackStack() }) {
-                Icon(Icons.AutoMirrored.Filled.ArrowBack, contentDescription = "Back")
-            }
-            Text(if (chosen == null) "New chat: choose its folder" else "New chat", style = Type.title.copy(fontWeight = FontWeight.SemiBold))
-        }
+        ScreenTitle(
+            if (chosen == null) "New chat: choose its folder" else "New chat",
+            back = { if (chosen != null) folder = null else nav.popBackStack() },
+            deep = chosen != null,
+        )
         // Above both steps, so a folder made and started at once starts on the engine picked.
         if (offerGemini) {
             Row(
@@ -499,19 +525,19 @@ private fun NewChat(c: Container, nav: NavHostController) {
 
 @Composable
 private fun SettingsScreen(c: Container, nav: NavHostController) {
+    val scroll = androidx.compose.foundation.rememberScrollState()
+    Column(Modifier.fillMaxSize().background(Palette.page)) {
+    if (Form.desktop) ScreenTitle("Settings", back = null)
     // Capped so the fields don't stretch across a wide desktop window; a
     // phone is narrower than the cap, so nothing changes there.
-    Box(
-        Modifier.fillMaxSize().background(Palette.page).verticalScroll(androidx.compose.foundation.rememberScrollState()),
+    Box(Modifier.weight(1f)) { Box(
+        Modifier.fillMaxSize().verticalScroll(scroll),
         contentAlignment = Alignment.TopCenter,
     ) { Column(
         Modifier.widthIn(max = Layout.SETTINGS_MAX_WIDTH).fillMaxWidth().padding(16.dp),
         verticalArrangement = Arrangement.spacedBy(12.dp),
     ) {
-        Row(verticalAlignment = Alignment.CenterVertically) {
-            IconButton(onClick = { nav.popBackStack() }) { Icon(Icons.AutoMirrored.Filled.ArrowBack, contentDescription = "Back") }
-            Text("Settings", style = Type.title.copy(fontWeight = FontWeight.SemiBold))
-        }
+        if (!Form.desktop) ScreenTitle("Settings", back = { nav.popBackStack() })
         me.jagajaga.persist.ui.ServerForm(c, buttonLabel = "Save") {
             c.gateway.reconnectNow()
             nav.popBackStack()
@@ -526,6 +552,8 @@ private fun SettingsScreen(c: Container, nav: NavHostController) {
             c.platform.logOut()
             c.gateway.reconnectNow()
         }) { Text("Log out") }
+    } }
+    c.platform.desk?.run { Scrollbar(scroll) }
     } }
 }
 
@@ -710,7 +738,7 @@ private fun ThemeSection(c: Container) {
                     .semantics { this.selected = selected },
                 verticalAlignment = Alignment.CenterVertically,
             ) {
-                androidx.compose.material3.RadioButton(selected = selected, onClick = null, modifier = Modifier.padding(end = 10.dp, top = 10.dp, bottom = 10.dp))
+                androidx.compose.material3.RadioButton(selected = selected, onClick = null, modifier = (if (Form.desktop) Modifier.scale(0.8f).padding(end = 6.dp, top = 2.dp, bottom = 2.dp) else Modifier.padding(end = 10.dp, top = 10.dp, bottom = 10.dp)))
                 Text(choice.label, style = Type.body)
             }
         }
@@ -724,11 +752,7 @@ private fun NotifyRow(title: String, detail: String, on: Boolean, onChange: (Boo
             Text(title, style = Type.body)
             Text(detail, style = Type.tiny)
         }
-        androidx.compose.material3.Switch(
-            checked = on,
-            onCheckedChange = onChange,
-            colors = androidx.compose.material3.SwitchDefaults.colors(uncheckedThumbColor = Palette.switchOff, uncheckedBorderColor = Palette.switchOff),
-        )
+        Switch(checked = on, onCheckedChange = onChange)
     }
 }
 
@@ -744,10 +768,7 @@ private fun ImportScreen(c: Container, nav: NavHostController) {
         runCatching { c.store.claudeSessions() }.onSuccess { list = it.sortedByDescending { s -> s.mtimeMs } }.onFailure { error = it.message }
     }
     Column(Modifier.fillMaxSize().background(Palette.page)) {
-        Row(verticalAlignment = Alignment.CenterVertically) {
-            IconButton(onClick = { nav.popBackStack() }) { Icon(Icons.AutoMirrored.Filled.ArrowBack, contentDescription = "Back") }
-            Text("Import a Claude Code session", style = Type.title.copy(fontWeight = FontWeight.SemiBold))
-        }
+        ScreenTitle("Import a Claude Code session", back = { nav.popBackStack() }, deep = false)
         error?.let { Text(it, style = Type.small.copy(color = Palette.error), modifier = Modifier.padding(16.dp)) }
         val items = list
         if (items == null && error == null) Text("Looking…", style = Type.small, modifier = Modifier.padding(16.dp))
@@ -788,23 +809,17 @@ private fun MoveChat(c: Container, sessionId: String, nav: NavHostController) {
     var target by remember { mutableStateOf<String?>(null) }
     var error by remember { mutableStateOf<String?>(null) }
     Column(Modifier.fillMaxSize().background(Palette.page)) {
-        Row(verticalAlignment = Alignment.CenterVertically) {
-            IconButton(onClick = { nav.popBackStack() }) { Icon(Icons.AutoMirrored.Filled.ArrowBack, contentDescription = "Back") }
-            Column {
-                Text("Move chat to another folder", style = Type.title.copy(fontWeight = FontWeight.SemiBold))
-                Text("Now in ${session?.cwd ?: "…"}", style = Type.tiny)
-            }
-        }
+        ScreenTitle("Move chat to another folder", back = { nav.popBackStack() }, detail = "Now in ${session?.cwd ?: "…"}")
         error?.let { Text(it, style = Type.small.copy(color = Palette.error), modifier = Modifier.padding(horizontal = 16.dp)) }
         FilesScreen(c.store, startPath = session?.cwd ?: homeGuess(c), pickFolder = { target = it })
     }
     target?.let { to ->
-        androidx.compose.material3.AlertDialog(
+        me.jagajaga.persist.ui.AlertDialog(
             onDismissRequest = { target = null },
             title = { Text("Move this chat?") },
             text = { Text("The next message runs in $to, with the whole conversation so far.", style = Type.body) },
             confirmButton = {
-                androidx.compose.material3.TextButton(onClick = {
+                me.jagajaga.persist.ui.TextButton(onClick = {
                     target = null
                     scope.launch {
                         runCatching { c.store.setSessionCwd(sessionId, to) }
@@ -813,7 +828,7 @@ private fun MoveChat(c: Container, sessionId: String, nav: NavHostController) {
                     }
                 }) { Text("Move") }
             },
-            dismissButton = { androidx.compose.material3.TextButton(onClick = { target = null }) { Text("Cancel") } },
+            dismissButton = { me.jagajaga.persist.ui.TextButton(onClick = { target = null }) { Text("Cancel") } },
         )
     }
 }

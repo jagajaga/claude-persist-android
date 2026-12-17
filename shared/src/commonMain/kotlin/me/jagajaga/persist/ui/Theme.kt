@@ -13,6 +13,8 @@ import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.luminance
 import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.font.FontFamily
+import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 
 /** The looks the app can wear, as Settings offers them. */
@@ -59,6 +61,15 @@ data class Scheme(
     val focus: Color,
     /** A primary button, the send button, a pill that is on. */
     val button: Color,
+    /** The sidebar and the status bar of a desktop window. */
+    val sidebar: Color,
+    /** Where you are, in the sidebar. */
+    val sidebarSelected: Color,
+    val sidebarSelectedText: Color,
+    /** A field on the sidebar. */
+    val field: Color,
+    /** A row under the mouse. */
+    val hover: Color,
     /** Text and icons on button, and on badge. */
     val onButton: Color,
     /** A count that waits on you, as a filled dot. */
@@ -134,6 +145,11 @@ object Schemes {
         accentBorder = Color(0xFFB9D3F5),
         focus = Color(0xFF1E6FD9),
         button = Color(0xFF1E6FD9),
+        sidebar = Color(0xFFEFEFF1),
+        sidebarSelected = Color(0xFFD5E4F9),
+        sidebarSelectedText = Color(0xFF123E7C),
+        field = Color(0xFFFFFFFF),
+        hover = Color(0xFFE3E3E6),
         onButton = Color(0xFFFFFFFF),
         badge = Color(0xFFC62828),
         ok = Color(0xFF2E7D32),
@@ -189,6 +205,11 @@ object Schemes {
         accentBorder = Color(0xFF007ACC), // inputValidation.infoBorder, activityBarBadge.background
         focus = Color(0xFF007FD4), // focusBorder
         button = Color(0xFF0E639C), // button.background
+        sidebar = Color(0xFF252526), // sideBar.background
+        sidebarSelected = Color(0xFF04395E), // list.activeSelectionBackground
+        sidebarSelectedText = Color(0xFFFFFFFF), // list.activeSelectionForeground
+        field = Color(0xFF3C3C3C), // input.background
+        hover = Color(0xFF2A2D2E), // list.hoverBackground
         onButton = Color(0xFFFFFFFF), // button.foreground
         badge = Color(0xFFBE1100), // inputValidation.errorBorder: white on errorForeground would not read
         ok = Color(0xFF89D185), // charts.green
@@ -249,6 +270,11 @@ object Palette {
     val accentBorder get() = scheme.accentBorder
     val focus get() = scheme.focus
     val button get() = scheme.button
+    val sidebar get() = scheme.sidebar
+    val hover get() = scheme.hover
+    val sidebarSelected get() = scheme.sidebarSelected
+    val sidebarSelectedText get() = scheme.sidebarSelectedText
+    val field get() = scheme.field
     val onButton get() = scheme.onButton
     val badge get() = scheme.badge
     val onWarn get() = scheme.onWarn
@@ -263,7 +289,8 @@ object Palette {
     val track get() = scheme.track
     val switchOff get() = scheme.switchOff
     val handle get() = scheme.handle
-    val scrim get() = scheme.scrim
+    /** A desktop dims what is behind a window only enough to set it apart. */
+    val scrim get() = if (Form.desktop) scheme.scrim.copy(alpha = if (dark) 0.4f else 0.2f) else scheme.scrim
     val stageNow get() = scheme.stageNow
     val stageTodo get() = scheme.stageTodo
     val waiting get() = scheme.waiting
@@ -282,11 +309,16 @@ val Mono = FontFamily.Monospace
 
 /** Text styles; read each time, so their colours follow the theme. */
 object Type {
-    val body get() = TextStyle(fontSize = 15.sp, lineHeight = 22.sp, color = Palette.text)
-    val small get() = TextStyle(fontSize = 13.sp, lineHeight = 18.sp, color = Palette.muted)
-    val tiny get() = TextStyle(fontSize = 12.sp, lineHeight = 16.sp, color = Palette.faint)
-    val code get() = TextStyle(fontSize = 13.sp, lineHeight = 19.sp, fontFamily = Mono, color = Palette.text)
-    val title get() = TextStyle(fontSize = 16.sp, lineHeight = 22.sp, color = Palette.text)
+    val body get() = sized(15, 22, desk = 14, deskLine = 21, Palette.text)
+    val small get() = sized(13, 18, desk = 13, deskLine = 18, Palette.muted)
+    val tiny get() = sized(12, 16, desk = 11, deskLine = 15, Palette.faint)
+    val code get() = sized(13, 19, desk = 12, deskLine = 18, Palette.text).copy(fontFamily = Mono)
+    val title get() = sized(16, 22, desk = 14, deskLine = 20, Palette.text)
+
+    /** A phone is read at arm's length; a desktop's text is a little smaller and closer set. */
+    private fun sized(size: Int, line: Int, desk: Int, deskLine: Int, color: Color) =
+        if (Form.desktop) TextStyle(fontSize = desk.sp, lineHeight = deskLine.sp, color = color)
+        else TextStyle(fontSize = size.sp, lineHeight = line.sp, color = color)
 }
 
 /** Material's colours for a scheme: switches, dialogs, sheets, menus and fields take theirs from here. */
@@ -301,7 +333,19 @@ fun materialColors(s: Scheme): ColorScheme = if (!s.dark) {
         onBackground = s.text,
         error = s.error,
         outline = s.border,
-    )
+    ).let {
+        // A desktop's menus and dialogs are plain, without Material's own lilac.
+        if (!Form.desktop) it else it.copy(
+            onSurfaceVariant = s.muted,
+            surfaceVariant = s.track,
+            surfaceTint = s.surface,
+            surfaceContainerLow = s.surface,
+            surfaceContainer = s.surface,
+            surfaceContainerHigh = s.surface,
+            surfaceContainerHighest = s.track,
+            outlineVariant = s.hairline,
+        )
+    }
 } else {
     darkColorScheme(
         primary = s.accent,
@@ -343,10 +387,37 @@ fun materialColors(s: Scheme): ColorScheme = if (!s.dark) {
     )
 }
 
+/** Dialogs, menus and fields on a desktop: smaller corners and text than a phone's. */
+private val DeskShapes = androidx.compose.material3.Shapes(
+    extraSmall = androidx.compose.foundation.shape.RoundedCornerShape(6.dp),
+    small = androidx.compose.foundation.shape.RoundedCornerShape(6.dp),
+    medium = androidx.compose.foundation.shape.RoundedCornerShape(8.dp),
+    large = androidx.compose.foundation.shape.RoundedCornerShape(10.dp),
+    extraLarge = androidx.compose.foundation.shape.RoundedCornerShape(12.dp),
+)
+private val DeskTypography = androidx.compose.material3.Typography().run {
+    copy(
+        headlineSmall = headlineSmall.copy(fontSize = 16.sp, lineHeight = 22.sp, fontWeight = FontWeight.SemiBold),
+        bodyLarge = bodyLarge.copy(fontSize = 14.sp, lineHeight = 20.sp, letterSpacing = 0.sp),
+        bodyMedium = bodyMedium.copy(fontSize = 13.sp, lineHeight = 19.sp, letterSpacing = 0.sp),
+        bodySmall = bodySmall.copy(fontSize = 11.sp, lineHeight = 15.sp, letterSpacing = 0.sp),
+        labelLarge = labelLarge.copy(fontSize = 13.sp, lineHeight = 18.sp, letterSpacing = 0.sp),
+    )
+}
+
 @Composable
 fun PersistTheme(content: @Composable () -> Unit) {
-    MaterialTheme(colorScheme = materialColors(Palette.scheme)) {
+    MaterialTheme(
+        colorScheme = materialColors(Palette.scheme),
+        shapes = if (Form.desktop) DeskShapes else MaterialTheme.shapes,
+        typography = if (Form.desktop) DeskTypography else MaterialTheme.typography,
+    ) {
         // Icons outside any Material surface take this, not Compose's black.
-        androidx.compose.runtime.CompositionLocalProvider(androidx.compose.material3.LocalContentColor provides Palette.icon, content = content)
+        androidx.compose.runtime.CompositionLocalProvider(
+            androidx.compose.material3.LocalContentColor provides Palette.icon,
+            // A finger needs 48 dp to hit; a mouse does not.
+            androidx.compose.material3.LocalMinimumInteractiveComponentSize provides if (Form.desktop) 0.dp else 48.dp,
+            content = content,
+        )
     }
 }

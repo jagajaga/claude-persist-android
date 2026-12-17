@@ -20,8 +20,8 @@ interface Platform {
     /** Throwaway copies: files fetched for viewing, updates being installed. */
     val cacheDir: File
 
-    /** Chat list beside the open chat when the window is wide enough; a phone keeps one screen at a time. */
-    val twoPane: Boolean
+    /** What a window on a desktop adds; null on a phone, which keeps one screen at a time. */
+    val desk: Desk?
 
     /** Enter sends a message, at a real keyboard; on a phone it starts a new line. */
     val enterSends: Boolean
@@ -93,6 +93,33 @@ interface Platform {
     /** The app's version, and how a newer one is installed here. */
     @Composable
     fun UpdateSection(c: Container)
+}
+
+/** The parts of a desktop window the app draws around: it has no title bar of its own. */
+interface Desk {
+    /** Left of this, along the top edge, the window's own buttons may sit (the Mac's traffic lights). */
+    val buttonsInset: androidx.compose.ui.unit.Dp
+
+    /** Dragging here moves the window; a double click zooms it, as a title bar does. */
+    @Composable
+    fun Modifier.movesWindow(): Modifier
+
+    /** The pointer that says an edge can be dragged sideways. */
+    fun Modifier.resizePointer(): Modifier
+
+    /** How a window over the app is shown: as wide as it asks to be, the app behind it only slightly dimmed. */
+    val dialog: androidx.compose.ui.window.DialogProperties
+
+    /** The bar that shows where you are in something long, and is dragged. */
+    @Composable
+    fun BoxScope.Scrollbar(state: androidx.compose.foundation.lazy.LazyListState)
+
+    @Composable
+    fun BoxScope.Scrollbar(state: androidx.compose.foundation.ScrollState)
+
+    /** A line for the foot of the sidebar when a newer version can be installed. */
+    @Composable
+    fun UpdateNotice()
 }
 
 /** Opens the system's pickers; what was picked comes back through [Platform.rememberAttach]'s callbacks. */

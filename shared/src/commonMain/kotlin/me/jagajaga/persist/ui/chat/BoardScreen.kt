@@ -85,7 +85,9 @@ import me.jagajaga.persist.data.Store
 import me.jagajaga.persist.data.TalkWords
 import me.jagajaga.persist.data.TaskView
 import me.jagajaga.persist.net.ConnectionState
+import me.jagajaga.persist.ui.Form
 import me.jagajaga.persist.ui.Palette
+import me.jagajaga.persist.ui.hoverFill
 import me.jagajaga.persist.ui.StatusDot
 import me.jagajaga.persist.ui.Type
 import me.jagajaga.persist.ui.clock
@@ -93,7 +95,7 @@ import java.text.SimpleDateFormat
 import java.util.Date
 import java.util.Locale
 
-private val CARD = 12.dp
+private val CARD get() = Form.cardCorner
 
 /** How often an open task asks what its agents are doing. */
 private const val AGENTS_EVERY_MS = 5_000L
@@ -334,7 +336,7 @@ private fun BoardList(
         }
     }
 
-    LazyColumn(state = listState, modifier = modifier.fillMaxWidth(), contentPadding = PaddingValues(start = 14.dp, end = 14.dp, top = 10.dp, bottom = 10.dp)) {
+    ReadingColumn(modifier.fillMaxWidth(), listState) { side -> LazyColumn(state = listState, modifier = Modifier.fillMaxWidth(), contentPadding = PaddingValues(start = side, end = side, top = 10.dp, bottom = 10.dp)) {
         item(key = "live") { LiveLine(live, activity, board.updatedAt) }
         item(key = "note") {
             NoteCard(board, since, stale = live == Live.On && BoardWords.stale(board, working, now), all = allChanges, onAll = { allChanges = !allChanges })
@@ -363,7 +365,7 @@ private fun BoardList(
         items(bottom.size, key = { bottom[it].key }) { i ->
             line(bottom[i], Modifier.animateItem().padding(top = if (i == 0) 10.dp else 0.dp), i == 0, i == bottom.lastIndex)
         }
-    }
+    } }
 }
 
 /** A row of a card whose rows are separate items of the list, so that each can move on its own. */
@@ -497,20 +499,23 @@ private fun ChangeLine(change: BoardChange) {
 /** Every button on the board: the same weight for each, so that none of them looks like the right answer. */
 @Composable
 private fun BoardButton(text: String, modifier: Modifier = Modifier, onClick: () -> Unit) {
+    val shape = if (Form.desktop) Form.pill else RoundedCornerShape(50)
     Box(
         modifier
-            .clip(RoundedCornerShape(50))
-            .border(1.dp, Palette.border, RoundedCornerShape(50))
-            .background(Palette.surface, RoundedCornerShape(50))
+            .clip(shape)
+            .border(1.dp, Palette.border, shape)
+            .background(Palette.surface, shape)
+            .hoverFill()
             .clickable(onClick = onClick)
-            .heightIn(min = 40.dp)
-            .padding(horizontal = 12.dp, vertical = 8.dp),
+            .heightIn(min = if (Form.desktop) 30.dp else 40.dp)
+            .padding(horizontal = if (Form.desktop) 14.dp else 12.dp, vertical = if (Form.desktop) 4.dp else 8.dp),
         contentAlignment = Alignment.Center,
     ) {
         Text(text, style = Type.body.copy(color = Palette.accent, fontWeight = FontWeight.SemiBold), textAlign = TextAlign.Center)
     }
 }
 
+@OptIn(androidx.compose.foundation.layout.ExperimentalLayoutApi::class)
 @Composable
 private fun DecisionCard(
     decision: BoardDecision,
@@ -541,6 +546,10 @@ private fun DecisionCard(
                 }
                 Text(if (sending) "Sending: $answer" else "Sent: $answer", style = Type.body.copy(color = Palette.warnText))
             }
+            // A wide window has room for them all, each as wide as its words.
+            Form.desktop -> androidx.compose.foundation.layout.FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                for (option in decision.options) BoardButton(option) { onAnswer(option) }
+            }
             // Side by side when both fit on one line; otherwise one under another.
             decision.options.size == 2 && decision.options.all { it.length <= 14 } ->
                 Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
@@ -566,7 +575,7 @@ private fun Totals(counts: Map<BoardGroup, Int>, onJump: (BoardGroup) -> Unit, m
                 }
             }
         }
-        Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
+        Row(Modifier.fillMaxWidth(), horizontalArrangement = if (Form.desktop) Arrangement.spacedBy(18.dp) else Arrangement.SpaceBetween) {
             for (look in looks) {
                 val n = counts[look.group] ?: 0
                 Row(
