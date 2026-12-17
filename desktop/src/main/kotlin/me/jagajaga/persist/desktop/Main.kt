@@ -183,6 +183,7 @@ private fun FrameWindowScope.AppMenus(c: Container, onClose: () -> Unit, onQuit:
     MenuBar {
         Menu("File") {
             Item("New Chat", shortcut = shortcut(Key.N), onClick = { c.commands.tryEmit(AppCommand.NewChat) })
+            Item("Import a Session…", onClick = { c.commands.tryEmit(AppCommand.Import) })
             Separator()
             Item("Close", shortcut = shortcut(Key.W), onClick = onClose)
             Separator()

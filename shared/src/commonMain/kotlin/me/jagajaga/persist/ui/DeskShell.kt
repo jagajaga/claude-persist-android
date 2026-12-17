@@ -30,13 +30,11 @@ import androidx.compose.foundation.text.BasicTextField
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.Add
 import androidx.compose.material.icons.filled.Close
-import androidx.compose.material.icons.filled.Download
 import androidx.compose.material.icons.filled.DynamicFeed
 import androidx.compose.material.icons.filled.Folder
 import androidx.compose.material.icons.filled.Memory
 import androidx.compose.material.icons.filled.MoreVert
 import androidx.compose.material.icons.filled.Search
-import androidx.compose.material.icons.filled.Settings
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
 import androidx.compose.material3.Text
@@ -351,11 +349,7 @@ internal fun Sidebar(c: Container, route: String?, selected: String?, actions: S
         }
         banner()
         desk.UpdateNotice()
-        HorizontalDivider(color = Palette.hairline)
-        Column(Modifier.padding(8.dp), verticalArrangement = Arrangement.spacedBy(1.dp)) {
-            Place("Import a session", Icons.Filled.Download, route == "import") { actions.go("import") }
-            Place("Settings", Icons.Filled.Settings, route == "settings") { actions.go("settings") }
-        }
+        // Import and Settings are in the menu bar (File, and the app menu's Settings…), as in any Mac app.
     }
     ChatEditDialogs(renaming, { renaming = null }, actions.rename, deleting, { deleting = null }, actions.delete)
 }

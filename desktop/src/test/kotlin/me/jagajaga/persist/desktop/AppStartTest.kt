@@ -99,4 +99,21 @@ class AppStartTest {
         rule.onAllNodesWithContentDescription("Back").assertCountEquals(0)
         rule.onAllNodesWithText("Tasks").assertCountEquals(1)
     }
+
+    @Test
+    fun `import and settings are in the menu bar, not the sidebar`() {
+        val app = app()
+        show(app, 1200)
+        rule.onAllNodesWithText("New chat").assertCountEquals(1)
+        rule.onAllNodesWithText("Import a session").assertCountEquals(0)
+        rule.onAllNodesWithText("Settings").assertCountEquals(0)
+        // File > Import a Session… still gets there.
+        rule.runOnUiThread { app.container.commands.tryEmit(me.jagajaga.persist.AppCommand.Import) }
+        repeat(50) {
+            if (rule.onAllNodesWithText("Import a Claude Code session").fetchSemanticsNodes().isNotEmpty()) return
+            rule.mainClock.advanceTimeBy(100)
+            Thread.sleep(10)
+        }
+        rule.onAllNodesWithText("Import a Claude Code session").assertCountEquals(1)
+    }
 }

@@ -172,6 +172,7 @@ private fun App(c: Container, onNothingToClose: () -> Unit) {
             when (command) {
                 AppCommand.NewChat -> if (at != "new") chats.go("new")
                 AppCommand.Settings -> if (at != "settings") chats.go("settings")
+                AppCommand.Import -> if (at != "import") chats.go("import")
                 AppCommand.Feed -> if (at != "feed") chats.go("feed")
                 AppCommand.Files -> if (at != "files") chats.go("files")
                 AppCommand.Server -> if (at != "server") chats.go("server")
