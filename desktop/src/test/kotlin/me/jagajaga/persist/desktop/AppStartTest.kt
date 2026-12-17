@@ -53,6 +53,15 @@ class AppStartTest {
         rule.mainClock.advanceTimeBy(1_000)
     }
 
+    /** Frames, until the chat's own header is up: the move to its screen takes a few. */
+    private fun awaitChat() {
+        repeat(100) {
+            if (rule.onAllNodesWithContentDescription("Close tab").fetchSemanticsNodes().isNotEmpty()) return
+            rule.mainClock.advanceTimeBy(100)
+            Thread.sleep(10)
+        }
+    }
+
     private fun compose(app: DesktopApp, width: Int) = rule.setContent {
         PersistTheme {
             CompositionLocalProvider(
@@ -70,7 +79,9 @@ class AppStartTest {
         val app = app()
         app.container.pendingOpen.value = "chat-1"
         show(app, 600)
+        awaitChat()
         assertNull("the chat was opened and the request cleared", app.container.pendingOpen.value)
+        rule.onAllNodesWithContentDescription("Close tab").assertCountEquals(1)
         rule.onAllNodesWithContentDescription("Back").assertCountEquals(1)
     }
 
@@ -79,6 +90,7 @@ class AppStartTest {
         val app = app()
         app.container.pendingOpen.value = "chat-1"
         show(app, 1200)
+        awaitChat()
         assertNull("the chat was opened and the request cleared", app.container.pendingOpen.value)
         // The list is right there, so the chat has no arrow back to it.
         rule.onAllNodesWithContentDescription("Back").assertCountEquals(0)
