@@ -6,6 +6,12 @@ enum class ChatGrouping { Recent, Projects }
 
 /** How the chat list is ordered; kept apart from the composables so it can be tested. */
 object ChatOrder {
+    /** The chats whose title or folder holds every word typed; all of them when nothing is. */
+    fun matching(sessions: List<SessionInfo>, query: String): List<SessionInfo> {
+        val words = query.trim().split(Regex("\\s+")).filter { it.isNotEmpty() }
+        return if (words.isEmpty()) sessions else sessions.filter { s -> words.all { s.title.contains(it, ignoreCase = true) || s.cwd.contains(it, ignoreCase = true) } }
+    }
+
     /** Newest activity first, across every project. */
     fun recent(sessions: List<SessionInfo>): List<SessionInfo> =
         sessions.sortedByDescending { it.lastActivityAt }

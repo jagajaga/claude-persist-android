@@ -114,33 +114,46 @@ fun ChatListScreen(
             }
         }
         menuFor?.let { target -> ChatMenu(target, onDismiss = { menuFor = null }, onNewHere = { onNewHere(target) }, onFork = { onFork(target) }, onRename = { renaming = target }, onDelete = { deleting = target }) }
-        renaming?.let { target ->
-            var title by remember(target.id) { mutableStateOf(target.title) }
-            androidx.compose.material3.AlertDialog(
-                onDismissRequest = { renaming = null },
-                title = { Text("Rename chat") },
-                text = { androidx.compose.material3.OutlinedTextField(value = title, onValueChange = { title = it }, singleLine = true, modifier = Modifier.enterConfirms(title.isNotBlank()) { onRename(target, title.trim()); renaming = null }) },
-                confirmButton = {
-                    androidx.compose.material3.TextButton(enabled = title.isNotBlank(), onClick = { onRename(target, title.trim()); renaming = null }) { Text("Rename") }
-                },
-                dismissButton = { androidx.compose.material3.TextButton(onClick = { renaming = null }) { Text("Cancel") } },
-            )
-        }
-        deleting?.let { target ->
-            androidx.compose.material3.AlertDialog(
-                onDismissRequest = { deleting = null },
-                title = { Text("Delete this chat?") },
-                text = { Text("\"${target.title}\" and its whole history are removed from the server. This can't be undone.", style = Type.body) },
-                confirmButton = { androidx.compose.material3.TextButton(onClick = { onDelete(target); deleting = null }) { Text("Delete", color = Palette.error) } },
-                dismissButton = { androidx.compose.material3.TextButton(onClick = { deleting = null }) { Text("Cancel") } },
-            )
-        }
+        ChatEditDialogs(renaming, { renaming = null }, onRename, deleting, { deleting = null }, onDelete)
         FloatingActionButton(
             onClick = onNew,
             containerColor = Palette.button,
             contentColor = Palette.onButton,
             modifier = Modifier.align(Alignment.BottomEnd).padding(18.dp),
         ) { Icon(Icons.Filled.Add, contentDescription = "New chat") }
+    }
+}
+
+/** Renaming a chat, and deleting one: asked the same way from the phone's list and the desktop's sidebar. */
+@Composable
+internal fun ChatEditDialogs(
+    renaming: SessionInfo?,
+    onRenamed: () -> Unit,
+    onRename: (SessionInfo, String) -> Unit,
+    deleting: SessionInfo?,
+    onDeleted: () -> Unit,
+    onDelete: (SessionInfo) -> Unit,
+) {
+    renaming?.let { target ->
+        var title by remember(target.id) { mutableStateOf(target.title) }
+        me.jagajaga.persist.ui.AlertDialog(
+            onDismissRequest = { onRenamed() },
+            title = { Text("Rename chat") },
+            text = { androidx.compose.material3.OutlinedTextField(value = title, onValueChange = { title = it }, singleLine = true, modifier = Modifier.enterConfirms(title.isNotBlank()) { onRename(target, title.trim()); onRenamed() }) },
+            confirmButton = {
+                me.jagajaga.persist.ui.TextButton(enabled = title.isNotBlank(), onClick = { onRename(target, title.trim()); onRenamed() }) { Text("Rename") }
+            },
+            dismissButton = { me.jagajaga.persist.ui.TextButton(onClick = { onRenamed() }) { Text("Cancel") } },
+        )
+    }
+    deleting?.let { target ->
+        me.jagajaga.persist.ui.AlertDialog(
+            onDismissRequest = { onDeleted() },
+            title = { Text("Delete this chat?") },
+            text = { Text("\"${target.title}\" and its whole history are removed from the server. This can't be undone.", style = Type.body) },
+            confirmButton = { me.jagajaga.persist.ui.TextButton(onClick = { onDelete(target); onDeleted() }) { Text("Delete", color = Palette.error) } },
+            dismissButton = { me.jagajaga.persist.ui.TextButton(onClick = { onDeleted() }) { Text("Cancel") } },
+        )
     }
 }
 
@@ -180,7 +193,7 @@ private fun ChatRow(session: SessionInfo, showFolder: Boolean, unread: Boolean, 
             if (unread) Text("●", style = Type.small.copy(color = Palette.error))
         }
         // The chat's menu, in plain sight: long-press opens it too, but nobody finds that.
-        androidx.compose.material3.IconButton(onClick = onMenu) {
+        me.jagajaga.persist.ui.IconButton(onClick = onMenu) {
             Icon(Icons.Filled.MoreVert, contentDescription = "Chat menu", tint = Palette.muted)
         }
     }
@@ -197,7 +210,7 @@ private fun ChatMenu(
     onRename: () -> Unit,
     onDelete: () -> Unit,
 ) {
-    androidx.compose.material3.ModalBottomSheet(onDismissRequest = onDismiss, containerColor = Palette.surface) {
+    Sheet(onDismissRequest = onDismiss) {
         Column(Modifier.fillMaxWidth().padding(bottom = 24.dp)) {
             Text(session.title, style = Type.title, maxLines = 2, overflow = TextOverflow.Ellipsis, modifier = Modifier.padding(horizontal = 20.dp))
             Text(session.cwd, style = Type.tiny, maxLines = 1, overflow = TextOverflow.Ellipsis, modifier = Modifier.padding(start = 20.dp, end = 20.dp, top = 2.dp, bottom = 10.dp))

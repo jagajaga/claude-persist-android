@@ -30,6 +30,8 @@ import javax.swing.JFrame
  *
  *   size 1280 800 | theme light|vs-dark | new | settings | back | close
  *   chat <id> | view <server path> | login | click <x> <y> | type <text>
+ *   do <AppCommand> | menu <x> <y> (right click) | over <x> <y> (the mouse there)
+ *   drag <x> <y> <to x> <to y>
  *   key [cmd+|shift+]escape|enter|tab | wait <ms> | snap <name>
  */
 class Driver(private val dir: File, private val c: Container, private val window: () -> JFrame?, private val state: WindowState) {
@@ -89,6 +91,19 @@ class Driver(private val dir: File, private val c: Container, private val window
                     },
                 )
             }
+            "do" -> c.commands.tryEmit(AppCommand.valueOf(arg))
+            "menu" -> {
+                val (x, y) = arg.split(' ').map { it.toInt() }
+                mouse(x, y, right = true)
+            }
+            "over" -> {
+                val (x, y) = arg.split(' ').map { it.toInt() }
+                mouse(x, y, press = false)
+            }
+            "drag" -> {
+                val (x1, y1, x2, y2) = arg.split(' ').map { it.toInt() }
+                drag(x1, y1, x2, y2)
+            }
             "wait" -> Thread.sleep(arg.toLong())
             "snap" -> snap(File(dir, "$arg.png"))
             else -> error("unknown")
@@ -116,7 +131,7 @@ class Driver(private val dir: File, private val c: Container, private val window
     }
 
     /** A click at window content coordinates (points), straight to the layer: in-process, so no permission is needed. */
-    private fun mouse(x: Int, y: Int) {
+    private fun mouse(x: Int, y: Int, right: Boolean = false, press: Boolean = true) {
         ui {
             val layer = layer() ?: error("no Skia layer")
             // The component that really listens is inside the layer (its canvas).
@@ -124,11 +139,27 @@ class Driver(private val dir: File, private val c: Container, private val window
             val at = javax.swing.SwingUtilities.convertPoint(layer, x, y, target)
             log("click target ${target.javaClass.name} at $at in layer ${layer.width}x${layer.height}")
             val now = System.currentTimeMillis()
-            for ((id, count) in listOf(MouseEvent.MOUSE_MOVED to 0, MouseEvent.MOUSE_PRESSED to 1, MouseEvent.MOUSE_RELEASED to 1, MouseEvent.MOUSE_CLICKED to 1)) {
-                val mods = if (id == MouseEvent.MOUSE_MOVED) 0 else InputEvent.BUTTON1_DOWN_MASK
-                target.dispatchEvent(MouseEvent(target, id, now, if (id == MouseEvent.MOUSE_RELEASED || id == MouseEvent.MOUSE_CLICKED) 0 else mods, at.x, at.y, count, false, MouseEvent.BUTTON1))
+            val down = if (right) InputEvent.BUTTON3_DOWN_MASK else InputEvent.BUTTON1_DOWN_MASK
+            val button = if (right) MouseEvent.BUTTON3 else MouseEvent.BUTTON1
+            for ((id, count) in listOf(MouseEvent.MOUSE_MOVED to 0, MouseEvent.MOUSE_PRESSED to 1, MouseEvent.MOUSE_RELEASED to 1, MouseEvent.MOUSE_CLICKED to 1).take(if (press) 4 else 1)) {
+                val mods = if (id == MouseEvent.MOUSE_MOVED) 0 else down
+                target.dispatchEvent(MouseEvent(target, id, now, if (id == MouseEvent.MOUSE_RELEASED || id == MouseEvent.MOUSE_CLICKED) 0 else mods, at.x, at.y, count, false, if (id == MouseEvent.MOUSE_MOVED) MouseEvent.NOBUTTON else button))
             }
         }
+    }
+
+    /** Press at the first point, move to the second, let go. */
+    private fun drag(x1: Int, y1: Int, x2: Int, y2: Int) = ui {
+        val layer = layer() ?: error("no Skia layer")
+        val target = javax.swing.SwingUtilities.getDeepestComponentAt(layer, x1, y1) ?: layer
+        fun send(id: Int, x: Int, y: Int, mods: Int) {
+            val at = javax.swing.SwingUtilities.convertPoint(layer, x, y, target)
+            target.dispatchEvent(MouseEvent(target, id, System.currentTimeMillis(), mods, at.x, at.y, 1, false, if (id == MouseEvent.MOUSE_MOVED) MouseEvent.NOBUTTON else MouseEvent.BUTTON1))
+        }
+        send(MouseEvent.MOUSE_MOVED, x1, y1, 0)
+        send(MouseEvent.MOUSE_PRESSED, x1, y1, InputEvent.BUTTON1_DOWN_MASK)
+        for (i in 1..10) send(MouseEvent.MOUSE_DRAGGED, x1 + (x2 - x1) * i / 10, y1 + (y2 - y1) * i / 10, InputEvent.BUTTON1_DOWN_MASK)
+        send(MouseEvent.MOUSE_RELEASED, x2, y2, 0)
     }
 
     private fun keyTyped(ch: Char) {

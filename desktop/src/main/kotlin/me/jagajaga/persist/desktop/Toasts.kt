@@ -22,7 +22,7 @@ import kotlinx.coroutines.delay
 import me.jagajaga.persist.ui.Palette
 import me.jagajaga.persist.ui.Type
 
-/** The phone's toast: a line at the bottom of the window that goes by itself. */
+/** The phone's toast: a line near the top of the window, clear of the message box, that goes by itself. */
 object Toasts {
     private data class Shown(val text: String, val long: Boolean, val at: Long = System.nanoTime())
 
@@ -47,11 +47,11 @@ object Toasts {
             visible = shown != null,
             enter = fadeIn(),
             exit = fadeOut(),
-            modifier = Modifier.align(Alignment.BottomCenter).padding(bottom = 32.dp),
+            modifier = Modifier.align(Alignment.TopCenter).padding(top = 52.dp),
         ) {
             Box(
                 Modifier.widthIn(max = 520.dp)
-                    .background(Palette.text, RoundedCornerShape(18.dp))
+                    .background(Palette.text, RoundedCornerShape(8.dp))
                     .padding(horizontal = 16.dp, vertical = 9.dp),
             ) {
                 Text(last[0], style = Type.small.copy(color = Palette.page))

@@ -5,6 +5,7 @@ import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.pager.HorizontalPager
 import androidx.compose.foundation.pager.rememberPagerState
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
@@ -18,7 +19,14 @@ import androidx.compose.ui.Modifier
 import androidx.lifecycle.compose.LifecycleStartEffect
 import kotlinx.coroutines.launch
 import me.jagajaga.persist.data.Store
+import me.jagajaga.persist.ui.Form
 import me.jagajaga.persist.ui.list.Tabs
+
+/** What the keyboard can do to the open chats' tabs. */
+class TabKeys {
+    var close: () -> Unit = {}
+    var step: (Int) -> Unit = {}
+}
 
 /**
  * Your open chats as tabs, a swipe apart. Opening a chat adds its tab; the
@@ -34,8 +42,9 @@ fun ChatPager(
     startId: String,
     onBack: () -> Unit,
     onMove: (String) -> Unit,
-    beside: Boolean = false,
     onShown: (String) -> Unit = {},
+    /** The tabs' keys while this is on screen, then null. */
+    onTabs: (TabKeys?) -> Unit = {},
     banner: @Composable () -> Unit,
 ) {
     val sessions by store.sessions.collectAsState()
@@ -71,6 +80,16 @@ fun ChatPager(
     }
 
     LaunchedEffect(current) { onShown(current) }
+
+    val keys = remember { TabKeys() }
+    androidx.compose.runtime.SideEffect {
+        keys.close = { close(current) }
+        keys.step = { by -> if (ids.size > 1) current = ids[(ids.indexOf(current) + by).mod(ids.size)] }
+    }
+    DisposableEffect(Unit) {
+        onTabs(keys)
+        onDispose { onTabs(null) }
+    }
 
     val tasksView by store.boards.tasksView.collectAsState()
     // What "Ask about this" puts in the composer, until it has.
@@ -110,9 +129,9 @@ fun ChatPager(
         },
         ask = ask,
         onAsked = { ask = null },
-        onBack = if (beside) null else onBack,
+        onBack = if (Form.desktop) null else onBack,
         strip = ids.mapNotNull { id -> sessions.firstOrNull { it.id == id } },
-        onSelect = { id -> ids.indexOf(id).takeIf { it >= 0 }?.let { scope.launch { pager.animateScrollToPage(it) } } },
+        onSelect = { id -> ids.indexOf(id).takeIf { it >= 0 }?.let { if (Form.desktop) current = ids[it] else scope.launch { pager.animateScrollToPage(it) } } },
         onCloseTab = ::close,
         onMove = onMove,
         banner = banner,
@@ -121,6 +140,8 @@ fun ChatPager(
             state = pager,
             key = { ids[it] },
             beyondViewportPageCount = 0,
+            // A sideways flick of the trackpad is for code and tables, not for changing chat.
+            userScrollEnabled = !Form.desktop,
             modifier = Modifier.weight(1f).fillMaxWidth(),
         ) { page ->
             val id = ids[page]

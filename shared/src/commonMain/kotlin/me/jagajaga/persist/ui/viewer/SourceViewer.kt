@@ -18,10 +18,9 @@ import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.text.selection.SelectionContainer
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.automirrored.filled.ArrowBack
 import androidx.compose.material.icons.automirrored.filled.WrapText
 import androidx.compose.material3.Icon
-import androidx.compose.material3.IconButton
+import me.jagajaga.persist.ui.IconButton
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
@@ -84,8 +83,7 @@ fun SourceViewer(c: Container, path: String, line: Int?, onClose: () -> Unit) {
     }
     val h = result
     Column(Modifier.fillMaxSize().background(h?.let { hex(it.bg) } ?: Palette.surface)) {
-        Row(Modifier.fillMaxWidth().background(Palette.surface), verticalAlignment = Alignment.CenterVertically) {
-            IconButton(onClick = onClose) { Icon(Icons.AutoMirrored.Filled.ArrowBack, contentDescription = "Back") }
+        Box(Modifier.background(Palette.surface)) { me.jagajaga.persist.ui.ViewerBar(onClose) {
             Column(Modifier.weight(1f)) {
                 Text(path.substringAfterLast('/'), style = Type.title, maxLines = 1, overflow = TextOverflow.Ellipsis)
                 Text(listOfNotNull(h?.language, h?.lines?.size?.let { "$it lines" }).joinToString(" · "), style = Type.tiny)
@@ -104,7 +102,7 @@ fun SourceViewer(c: Container, path: String, line: Int?, onClose: () -> Unit) {
                     Icon(Icons.AutoMirrored.Filled.WrapText, contentDescription = if (wrap) "Don't wrap lines" else "Wrap lines", tint = if (wrap) Palette.accent else Palette.muted)
                 }
             }
-        }
+        } }
         when {
             error != null -> Text(error!!, style = Type.body.copy(color = Palette.error), modifier = Modifier.padding(16.dp))
             h == null -> Text("Loading…", style = Type.small, modifier = Modifier.padding(16.dp))

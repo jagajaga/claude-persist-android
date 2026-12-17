@@ -40,6 +40,19 @@ class Settings(private val prefs: Prefs) {
     val wsUrl: String
         get() = baseUrl.replaceFirst(Regex("^http"), "ws") + "/proxy/$gatewayPort/ws"
 
+    /** A desktop window's sidebar: how wide it was left, and whether it was there. */
+    var sidebarWidth: Int
+        get() = prefs.getInt("sidebarWidth", 270)
+        set(value) = prefs.putInt("sidebarWidth", value)
+    var sidebarShown: Boolean
+        get() = prefs.getBoolean("sidebarShown", true)
+        set(value) = prefs.putBoolean("sidebarShown", value)
+
+    /** How the sidebar lists the chats (a ChatGrouping's name). */
+    var chatGrouping: String?
+        get() = prefs.getString("chatGrouping", null)
+        set(value) = prefs.putString("chatGrouping", value)
+
     /** Notify when a chat needs you: a permission to allow, a question to answer. */
     var notifyNeedsMe: Boolean
         get() = prefs.getBoolean("notifyNeedsMe", prefs.getBoolean("notify", false))

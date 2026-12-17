@@ -15,12 +15,12 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.selection.SelectionContainer
-import androidx.compose.material3.AlertDialog
-import androidx.compose.material3.Button
+import me.jagajaga.persist.ui.AlertDialog
+import me.jagajaga.persist.ui.Button
 import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.Checkbox
 import androidx.compose.material3.Text
-import androidx.compose.material3.TextButton
+import me.jagajaga.persist.ui.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
@@ -276,8 +276,8 @@ private fun Chip(text: String, on: Boolean, onClick: () -> Unit) {
         text,
         style = Type.small.copy(color = if (on) Palette.onButton else Palette.muted, fontWeight = FontWeight.Medium),
         modifier = Modifier
-            .background(if (on) Palette.button else Palette.surface, RoundedCornerShape(12.dp))
-            .border(1.dp, if (on) Palette.button else Palette.border, RoundedCornerShape(12.dp))
+            .background(if (on) Palette.button else Palette.surface, me.jagajaga.persist.ui.Form.pill)
+            .border(1.dp, if (on) Palette.button else Palette.border, me.jagajaga.persist.ui.Form.pill)
             .clickable(onClick = onClick)
             .padding(horizontal = 10.dp, vertical = 4.dp),
     )
@@ -288,8 +288,8 @@ private fun Card(highlight: Boolean = false, content: @Composable () -> Unit) {
     Column(
         Modifier
             .fillMaxWidth()
-            .border(1.dp, if (highlight) Palette.warn else Palette.border, RoundedCornerShape(12.dp))
-            .background(Palette.surface, RoundedCornerShape(12.dp))
+            .border(1.dp, if (highlight) Palette.warn else Palette.border, me.jagajaga.persist.ui.Form.card)
+            .background(Palette.surface, me.jagajaga.persist.ui.Form.card)
             .padding(horizontal = 14.dp, vertical = 8.dp),
         verticalArrangement = Arrangement.spacedBy(2.dp),
     ) { content() }

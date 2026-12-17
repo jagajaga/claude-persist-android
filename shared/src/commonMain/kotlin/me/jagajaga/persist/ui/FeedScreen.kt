@@ -26,6 +26,7 @@ import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.lazy.rememberLazyListState
@@ -87,10 +88,11 @@ fun FeedScreen(store: Store, items: List<FeedItem>, onOpen: (String) -> Unit) {
     Column(Modifier.fillMaxSize().background(Palette.page).imePadding()) {
     Box(Modifier.weight(1f).fillMaxWidth()) {
         if (entries.isEmpty()) Text("Nothing yet", style = Type.small, modifier = Modifier.align(Alignment.Center))
+        me.jagajaga.persist.ui.chat.ReadingColumn(Modifier.fillMaxSize(), listState) { side ->
         LazyColumn(
             state = listState,
             modifier = Modifier.fillMaxSize(),
-            contentPadding = androidx.compose.foundation.layout.PaddingValues(horizontal = 14.dp, vertical = 10.dp),
+            contentPadding = androidx.compose.foundation.layout.PaddingValues(horizontal = side, vertical = 10.dp),
             verticalArrangement = Arrangement.spacedBy(10.dp),
         ) {
             items(entries, key = { it.key }) { entry ->
@@ -128,6 +130,7 @@ fun FeedScreen(store: Store, items: List<FeedItem>, onOpen: (String) -> Unit) {
                 }
             }
         }
+        }
     }
     replyTo?.let { id ->
         ReplyBar(titles[id] ?: "chat", onCancel = { replyTo = null }) { text -> store.send(id, text) }
@@ -146,10 +149,11 @@ private fun ReplyBar(title: String, onCancel: () -> Unit, onSend: (String) -> Un
         onSend(typed)
         state.clearText()
     }
-    Column(
+    Box(Modifier.fillMaxWidth(), contentAlignment = Alignment.Center) { Column(
         Modifier
+            .widthIn(max = Form.readingWidth + Form.edge * 2)
             .fillMaxWidth()
-            .padding(10.dp)
+            .padding(horizontal = if (Form.desktop) Form.edge else 10.dp, vertical = 10.dp)
             .border(1.5.dp, Palette.focus, RoundedCornerShape(16.dp))
             .background(Palette.surface, RoundedCornerShape(16.dp))
             .padding(horizontal = 12.dp, vertical = 8.dp),
@@ -168,13 +172,13 @@ private fun ReplyBar(title: String, onCancel: () -> Unit, onSend: (String) -> Un
             val canSend = text.isNotBlank()
             Box(
                 Modifier
-                    .size(44.dp)
+                    .size(if (Form.desktop) 30.dp else 44.dp)
                     .background(if (canSend) Palette.button else Palette.border, CircleShape)
                     .clickable(enabled = canSend, onClick = ::submit),
                 contentAlignment = Alignment.Center,
-            ) { Icon(Icons.Filled.ArrowUpward, contentDescription = "Send", tint = Palette.onButton) }
+            ) { Icon(Icons.Filled.ArrowUpward, contentDescription = "Send", tint = Palette.onButton, modifier = Modifier.size(if (Form.desktop) 16.dp else 24.dp)) }
         }
-    }
+    } }
 }
 
 /** Whose messages follow: tap the name to open that chat; tap a message to reply from here. */

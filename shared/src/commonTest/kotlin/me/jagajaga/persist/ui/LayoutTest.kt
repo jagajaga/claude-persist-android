@@ -8,22 +8,18 @@ import org.junit.Test
 
 class LayoutTest {
     @Test
-    fun `a desktop window splits from the list plus the narrowest chat on`() {
-        assertEquals(840.dp, Layout.TWO_PANE_FROM)
-        assertFalse(Layout.twoPane(839.dp, platformAllows = true))
-        assertTrue(Layout.twoPane(840.dp, platformAllows = true))
-        assertTrue(Layout.twoPane(900.dp, platformAllows = true))
-        assertTrue(Layout.twoPane(1280.dp, platformAllows = true))
+    fun `a sidebar stands beside the chat only where both fit`() {
+        assertFalse(Layout.sidebarFits(759.dp))
+        assertTrue(Layout.sidebarFits(760.dp))
+        assertTrue(Layout.sidebarFits(1280.dp))
+        // At the narrowest such window, with the widest sidebar, a chat still has room.
+        assertTrue(Layout.SIDEBAR_FROM - Layout.SIDEBAR_MAX >= 340.dp)
     }
 
     @Test
-    fun `a phone keeps one screen at any width`() {
-        assertFalse(Layout.twoPane(360.dp, platformAllows = false))
-        assertFalse(Layout.twoPane(1280.dp, platformAllows = false))
-    }
-
-    @Test
-    fun `beside the list the chat keeps a readable width`() {
-        assertTrue(Layout.TWO_PANE_FROM - Layout.LIST_WIDTH >= Layout.CHAT_MIN_WIDTH)
+    fun `a sidebar is dragged only between its narrowest and widest`() {
+        assertEquals(Layout.SIDEBAR_MIN, Layout.sidebarWidth(10.dp))
+        assertEquals(300.dp, Layout.sidebarWidth(300.dp))
+        assertEquals(Layout.SIDEBAR_MAX, Layout.sidebarWidth(4000.dp))
     }
 }

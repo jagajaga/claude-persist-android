@@ -29,11 +29,15 @@ class DesktopPlatform(
     override val notices: NoticeDisplay = if (paths.isMac) MacNotices() else LogNotices(),
 ) : Platform {
     override val cacheDir: File get() = paths.cache.also { it.mkdirs() }
-    override val twoPane: Boolean = true
+    override val desk = MacDesk(paths.isMac)
     override val enterSends: Boolean = true
 
     /** Set once the app is put together: what Settings shows, and how the app closes to be replaced. */
     var updater: Updater? = null
+        set(value) {
+            field = value
+            desk.notice = { value?.let { UpdateNotice(it, ::openInBrowser) { quit() } } }
+        }
     var quit: () -> Unit = {}
 
     override fun toast(text: String, long: Boolean) = Toasts.show(text, long)

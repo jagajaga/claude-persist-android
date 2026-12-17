@@ -7,6 +7,7 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.test.assertCountEquals
 import androidx.compose.ui.test.junit4.createComposeRule
 import androidx.compose.ui.test.onAllNodesWithContentDescription
+import androidx.compose.ui.test.onAllNodesWithText
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.LifecycleOwner
@@ -56,7 +57,7 @@ class AppStartTest {
     /** Frames, until the chat's own header is up: the move to its screen takes a few. */
     private fun awaitChat() {
         repeat(100) {
-            if (rule.onAllNodesWithContentDescription("Close tab").fetchSemanticsNodes().isNotEmpty()) return
+            if (rule.onAllNodesWithText("Tasks").fetchSemanticsNodes().isNotEmpty()) return
             rule.mainClock.advanceTimeBy(100)
             Thread.sleep(10)
         }
@@ -81,8 +82,9 @@ class AppStartTest {
         show(app, 600)
         awaitChat()
         assertNull("the chat was opened and the request cleared", app.container.pendingOpen.value)
-        rule.onAllNodesWithContentDescription("Close tab").assertCountEquals(1)
-        rule.onAllNodesWithContentDescription("Back").assertCountEquals(1)
+        rule.onAllNodesWithText("Tasks").assertCountEquals(1)
+        // No room for the sidebar beside it.
+        rule.onAllNodesWithText("New chat").assertCountEquals(0)
     }
 
     @Test
@@ -92,8 +94,9 @@ class AppStartTest {
         show(app, 1200)
         awaitChat()
         assertNull("the chat was opened and the request cleared", app.container.pendingOpen.value)
-        // The list is right there, so the chat has no arrow back to it.
+        // The sidebar is right there, so the chat has no arrow back to it.
+        rule.onAllNodesWithText("New chat").assertCountEquals(1)
         rule.onAllNodesWithContentDescription("Back").assertCountEquals(0)
-        rule.onAllNodesWithContentDescription("Close tab").assertCountEquals(1)
+        rule.onAllNodesWithText("Tasks").assertCountEquals(1)
     }
 }

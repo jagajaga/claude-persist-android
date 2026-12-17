@@ -46,11 +46,11 @@ fun StatsBar(store: Store, onOpen: () -> Unit) {
     Row(
         Modifier
             .fillMaxWidth()
-            .background(Palette.page)
+            .background(if (Form.desktop) Palette.sidebar else Palette.page)
             .clickable(onClick = onOpen)
-            .padding(horizontal = 12.dp, vertical = 2.dp),
-        // Spread across the whole width, first reading at the left edge, last at the right.
-        horizontalArrangement = Arrangement.SpaceBetween,
+            .padding(horizontal = 12.dp, vertical = if (Form.desktop) 4.dp else 2.dp),
+        // Spread across the whole width, first reading at the left edge, last at the right; on a wide window, together.
+        horizontalArrangement = if (Form.desktop) Arrangement.spacedBy(18.dp) else Arrangement.SpaceBetween,
         verticalAlignment = Alignment.CenterVertically,
     ) {
         Reading("CPU", String.format(Locale.ROOT, "%.0f%%", cpu), cpu / 100)

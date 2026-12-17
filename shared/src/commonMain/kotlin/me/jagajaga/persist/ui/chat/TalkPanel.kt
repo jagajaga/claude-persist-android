@@ -22,6 +22,7 @@ import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.lazy.rememberLazyListState
@@ -31,7 +32,7 @@ import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.Close
 import androidx.compose.material.icons.filled.KeyboardArrowUp
 import androidx.compose.material3.Icon
-import androidx.compose.material3.IconButton
+import me.jagajaga.persist.ui.IconButton
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
@@ -54,7 +55,9 @@ import me.jagajaga.persist.data.TalkBox
 import me.jagajaga.persist.data.TalkMessage
 import me.jagajaga.persist.data.TalkState
 import me.jagajaga.persist.data.TalkWords
+import me.jagajaga.persist.ui.Form
 import me.jagajaga.persist.ui.Palette
+import me.jagajaga.persist.ui.hoverFill
 import me.jagajaga.persist.ui.StatusDot
 import me.jagajaga.persist.ui.Type
 
@@ -79,7 +82,7 @@ fun BoardWithTalk(
     val allOutgoing by store.outgoing.collectAsState()
     val outgoing = allOutgoing.filter { it.sessionId == sessionId }
     val box = TalkBox.of(state, readBy[sessionId], outgoing)
-    Column(modifier) {
+    Column(modifier, horizontalAlignment = Alignment.CenterHorizontally) {
         Box(Modifier.weight(1f).fillMaxWidth().clip(RoundedCornerShape(0.dp)).background(Palette.page)) {
             board(Modifier.fillMaxSize())
             androidx.compose.animation.AnimatedVisibility(visible = open, enter = fadeIn(), exit = fadeOut()) {
@@ -109,11 +112,13 @@ private fun TalkTray(box: TalkBox, onOpen: () -> Unit) {
     val new = box is TalkBox.Unread
     Column(
         Modifier
+            .padding(start = if (Form.desktop) Form.edge else 10.dp, end = if (Form.desktop) Form.edge else 10.dp, top = 8.dp)
+            .widthIn(max = Form.readingWidth)
             .fillMaxWidth()
-            .padding(start = 10.dp, end = 10.dp, top = 8.dp)
-            .clip(RoundedCornerShape(14.dp))
+            .clip(Form.tray)
             .background(if (new) Palette.accentSoft else Palette.surface)
-            .border(1.dp, if (new) Palette.accentBorder else Palette.border, RoundedCornerShape(14.dp))
+            .border(1.dp, if (new) Palette.accentBorder else Palette.border, Form.tray)
+            .hoverFill()
             .clickable(onClick = onOpen)
             .padding(horizontal = 13.dp, vertical = 10.dp),
     ) {

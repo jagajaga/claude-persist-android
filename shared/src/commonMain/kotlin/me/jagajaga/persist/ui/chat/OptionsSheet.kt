@@ -15,12 +15,14 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.verticalScroll
-import androidx.compose.material3.AlertDialog
+import me.jagajaga.persist.ui.AlertDialog
+import me.jagajaga.persist.ui.Form
+import me.jagajaga.persist.ui.hoverFill
 import androidx.compose.material3.ExperimentalMaterial3Api
-import androidx.compose.material3.ModalBottomSheet
+import me.jagajaga.persist.ui.Sheet
 import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Text
-import androidx.compose.material3.TextButton
+import me.jagajaga.persist.ui.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.collectAsState
@@ -71,7 +73,7 @@ fun OptionsSheet(store: Store, session: SessionInfo, onDismiss: () -> Unit) {
         scope.launch { runCatching { block() }.onFailure { error = it.message ?: "failed" } }
     }
 
-    ModalBottomSheet(onDismissRequest = onDismiss, containerColor = Palette.surface) {
+    Sheet(onDismissRequest = onDismiss) {
         Column(
             Modifier.fillMaxWidth().verticalScroll(rememberScrollState()).padding(bottom = 16.dp).navigationBarsPadding(),
         ) {
@@ -502,8 +504,9 @@ private fun Choice(
             Modifier
                 .fillMaxWidth()
                 .background(if (selected) Palette.accentSoft else Palette.surface)
+                .hoverFill(!selected)
                 .clickable(onClick = onClick)
-                .padding(horizontal = 20.dp, vertical = 11.dp),
+                .padding(horizontal = 20.dp, vertical = if (Form.desktop) 5.dp else 11.dp),
             verticalAlignment = Alignment.CenterVertically,
         ) {
             Text(if (selected) "✓" else "", style = Type.body.copy(color = Palette.accent), modifier = Modifier.width(22.dp))

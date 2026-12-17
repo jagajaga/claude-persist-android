@@ -25,6 +25,7 @@ import androidx.compose.ui.input.key.Key
 import androidx.compose.ui.input.key.KeyEventType
 import androidx.compose.ui.input.key.KeyShortcut
 import androidx.compose.ui.input.key.isMetaPressed
+import androidx.compose.ui.input.key.isShiftPressed
 import androidx.compose.ui.input.key.isCtrlPressed
 import androidx.compose.ui.input.key.key
 import androidx.compose.ui.input.key.type
@@ -66,6 +67,11 @@ class DesktopApp(val paths: DesktopPaths = DesktopPaths()) {
     val platform = DesktopPlatform(paths, cookies)
     val container = Container(settings, paths.data, platform, cookie = { cookies.header(settings.baseUrl) })
     val window = WindowMemory(prefs)
+
+    init {
+        me.jagajaga.persist.ui.chat.Drafts.keepIn(java.io.File(paths.data, "drafts.json"))
+    }
+
     val updater = MacVersion.of(DesktopPlatform.appVersion()).let { version ->
         val updates = java.io.File(paths.cache, "updates")
         Updater(
@@ -143,6 +149,7 @@ fun main() {
                 System.getenv("CLAUDE_PERSIST_DRIVER")?.let { Driver(java.io.File(it), c, { window }, state).start() }
                 window.minimumSize = Dimension(WindowMemory.MIN_WIDTH, WindowMemory.MIN_HEIGHT)
                 if (paths.isMac) MacChrome.unifiedTitleBar(window)
+                app.platform.desk.window = window
             }
             val theme = Palette.theme
             LaunchedEffect(theme) { if (paths.isMac) MacChrome.windowAppearance(window, theme) }
@@ -154,10 +161,7 @@ fun main() {
             PersistTheme {
                 CompositionLocalProvider(LocalContainer provides c) {
                     Box(Modifier.fillMaxSize().background(Palette.page)) {
-                        Column(Modifier.fillMaxSize()) {
-                            if (paths.isMac) TitleStrip()
-                            Root(c, onNothingToClose = { visible = false })
-                        }
+                        Root(c, onNothingToClose = { visible = false })
                         with(Toasts) { Host() }
                     }
                 }
@@ -170,28 +174,6 @@ fun main() {
 private fun screens(): List<Rectangle> = runCatching {
     GraphicsEnvironment.getLocalGraphicsEnvironment().screenDevices.map { it.defaultConfiguration.bounds }
 }.getOrDefault(emptyList())
-
-/**
- * The strip under the Mac's traffic lights: the window's own title bar is
- * transparent and the app draws this in the theme's colour, so a dark theme
- * has a dark title bar too. Dragging it moves the window.
- */
-@Composable
-fun FrameWindowScope.TitleStrip() {
-    WindowDraggableArea {
-        TitleStripContent()
-    }
-}
-
-@Composable
-fun TitleStripContent() {
-    Column(Modifier.fillMaxWidth().background(Palette.surface)) {
-        Box(Modifier.fillMaxWidth().height(MacChrome.TITLE_BAR_HEIGHT), contentAlignment = Alignment.Center) {
-            Text(DesktopPaths.APP, style = Type.small.copy(fontWeight = FontWeight.SemiBold))
-        }
-        HorizontalDivider(color = Palette.hairline)
-    }
-}
 
 /** File, Edit, View and Window, with the shortcuts a Mac app has. */
 @Composable
@@ -221,6 +203,12 @@ private fun FrameWindowScope.AppMenus(c: Container, onClose: () -> Unit, onQuit:
             Item("Select All", shortcut = shortcut(Key.A), onClick = { EditKeys.send(window, Key.A) })
         }
         Menu("View") {
+            Item("Show or Hide Sidebar", shortcut = shortcut(Key.B), onClick = { c.commands.tryEmit(AppCommand.ToggleSidebar) })
+            Separator()
+            Item("Feed", shortcut = shortcut(Key.One), onClick = { c.commands.tryEmit(AppCommand.Feed) })
+            Item("Files", shortcut = shortcut(Key.Two), onClick = { c.commands.tryEmit(AppCommand.Files) })
+            Item("Server", shortcut = shortcut(Key.Three), onClick = { c.commands.tryEmit(AppCommand.Server) })
+            Separator()
             for (choice in ThemeChoice.entries) {
                 RadioButtonItem(choice.label, selected = Palette.theme == choice, onClick = {
                     Palette.theme = choice
@@ -228,10 +216,16 @@ private fun FrameWindowScope.AppMenus(c: Container, onClose: () -> Unit, onQuit:
                 })
             }
         }
+        Menu("Chats") {
+            Item("Search Chats", shortcut = shortcut(Key.K), onClick = { c.commands.tryEmit(AppCommand.Search) })
+            Separator()
+            Item("Next Chat", shortcut = shortcut(Key.RightBracket, shift = true), onClick = { c.commands.tryEmit(AppCommand.NextChat) })
+            Item("Previous Chat", shortcut = shortcut(Key.LeftBracket, shift = true), onClick = { c.commands.tryEmit(AppCommand.PreviousChat) })
+        }
         Menu("Window") {
             Item("Minimize", shortcut = shortcut(Key.M), onClick = { window.isMinimized = true })
             Item("Zoom", onClick = {
-                window.extendedState = if (window.extendedState == java.awt.Frame.MAXIMIZED_BOTH) java.awt.Frame.NORMAL else java.awt.Frame.MAXIMIZED_BOTH
+                MacDesk.zoom(window)
             })
         }
         // Java can't add to the Mac's own application menu, where this would sit.
@@ -268,7 +262,12 @@ object Keys {
     fun onWindowKey(event: androidx.compose.ui.input.key.KeyEvent, c: Container): Boolean {
         EditKeys.seen(event)
         if (event.type != KeyEventType.KeyDown) return false
-        val back = event.key == Key.Escape || (event.key == Key.LeftBracket && (event.isMetaPressed || event.isCtrlPressed))
+        // Ctrl+Tab walks the tabs, as everywhere; a menu item can't have it.
+        if (event.key == Key.Tab && event.isCtrlPressed) {
+            c.commands.tryEmit(if (event.isShiftPressed) AppCommand.PreviousChat else AppCommand.NextChat)
+            return true
+        }
+        val back = event.key == Key.Escape || (event.key == Key.LeftBracket && !event.isShiftPressed && (event.isMetaPressed || event.isCtrlPressed))
         if (!back) return false
         if (BackDispatch.dispatch()) return true
         c.commands.tryEmit(AppCommand.Back)
