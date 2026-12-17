@@ -472,18 +472,24 @@ private fun NewChat(c: Container, nav: NavHostController) {
                 },
             )
         } else {
+            var starting by remember { mutableStateOf(false) }
+            fun start() {
+                // Enter held down, or pressed again while the server answers, must not make a second chat.
+                if (starting) return
+                starting = true
+                scope.launch {
+                    runCatching { c.store.createSession(chosen, title, startOn) }
+                        .onSuccess { info -> chats.openInstead(info.id) }
+                        .onFailure { error = it.message }
+                    starting = false
+                }
+            }
             Column(Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
                 Text("In $chosen", style = Type.small)
-                OutlinedTextField(value = title, onValueChange = { title = it }, label = { Text("Name (optional)") }, singleLine = true, modifier = Modifier.fillMaxWidth())
+                OutlinedTextField(value = title, onValueChange = { title = it }, label = { Text("Name (optional)") }, singleLine = true, modifier = Modifier.fillMaxWidth().enterConfirms(onEnter = ::start))
                 error?.let { Text(it, style = Type.small.copy(color = Palette.error)) }
                 Button(
-                    onClick = {
-                        scope.launch {
-                            runCatching { c.store.createSession(chosen, title, startOn) }
-                                .onSuccess { info -> chats.openInstead(info.id) }
-                                .onFailure { error = it.message }
-                        }
-                    },
+                    onClick = ::start,
                     colors = ButtonDefaults.buttonColors(containerColor = Palette.button, contentColor = Palette.onButton),
                 ) { Text("Start chat") }
             }

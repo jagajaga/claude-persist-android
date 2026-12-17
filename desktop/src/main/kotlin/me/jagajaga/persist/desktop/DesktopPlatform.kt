@@ -35,6 +35,7 @@ class DesktopPlatform(
 ) : Platform {
     override val cacheDir: File get() = paths.cache.also { it.mkdirs() }
     override val twoPane: Boolean = true
+    override val enterSends: Boolean = true
 
     override fun toast(text: String, long: Boolean) = Toasts.show(text, long)
 

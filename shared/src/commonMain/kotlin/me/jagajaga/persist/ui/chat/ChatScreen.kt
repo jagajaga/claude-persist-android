@@ -73,6 +73,8 @@ import androidx.compose.ui.focus.focusRequester
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.SolidColor
 import androidx.compose.ui.platform.LocalUriHandler
+import androidx.compose.ui.text.input.TextFieldValue
+import me.jagajaga.persist.ui.enterSends
 import androidx.compose.ui.text.LinkAnnotation
 import androidx.compose.ui.text.SpanStyle
 import androidx.compose.ui.text.TextLinkStyles
@@ -961,12 +963,16 @@ private fun PermissionCard(item: ThreadItem.Permission, onAnswer: (Boolean) -> U
 private fun QuestionCard(item: ThreadItem.Question, onAnswer: (Map<String, String>) -> Unit) {
     // Per question: the options picked (several, for multi-select) and any "Other…" text.
     val picked = remember(item.key) { mutableStateMapOf<String, Set<String>>() }
-    val other = remember(item.key) { mutableStateMapOf<String, String>() }
+    val other = remember(item.key) { mutableStateMapOf<String, TextFieldValue>() }
     val otherOpen = remember(item.key) { mutableStateMapOf<String, Boolean>() }
     fun answerFor(q: Q): String? {
-        val typed = other[q.question]?.trim().orEmpty().takeIf { otherOpen[q.question] == true && it.isNotEmpty() }
+        val typed = other[q.question]?.text?.trim().orEmpty().takeIf { otherOpen[q.question] == true && it.isNotEmpty() }
         val chosen = picked[q.question].orEmpty()
         return (chosen.toList() + listOfNotNull(typed)).takeIf { it.isNotEmpty() }?.joinToString(", ")
+    }
+    fun submit() {
+        val answers = item.questions.associate { it.question to (answerFor(it) ?: return) }
+        onAnswer(answers)
     }
     // One single-choice question: a tap is the answer, as in the panel.
     val oneTap = item.questions.size == 1 && !item.questions[0].multiSelect
@@ -1007,10 +1013,11 @@ private fun QuestionCard(item: ThreadItem.Question, onAnswer: (Map<String, Strin
             if (!item.resolved) {
                 if (otherOpen[q.question] == true) {
                     androidx.compose.material3.OutlinedTextField(
-                        value = other[q.question].orEmpty(),
+                        value = other[q.question] ?: TextFieldValue(),
                         onValueChange = { other[q.question] = it },
                         placeholder = { Text("Your answer") },
-                        modifier = Modifier.fillMaxWidth(),
+                        modifier = Modifier.fillMaxWidth()
+                            .enterSends(other[q.question] ?: TextFieldValue(), { other[q.question] = it }, ::submit),
                     )
                 } else {
                     Text(
@@ -1029,7 +1036,7 @@ private fun QuestionCard(item: ThreadItem.Question, onAnswer: (Map<String, Strin
         if (!item.resolved && (!oneTap || otherOpen[item.questions[0].question] == true)) {
             val ready = item.questions.all { answerFor(it) != null }
             Button(
-                onClick = { onAnswer(item.questions.associate { it.question to answerFor(it)!! }) },
+                onClick = ::submit,
                 enabled = ready,
                 colors = ButtonDefaults.buttonColors(containerColor = Palette.button, contentColor = Palette.onButton),
             ) { Text("Answer") }
@@ -1103,6 +1110,19 @@ private fun Composer(
         onFile = { files += it },
         onError = { attachError = it },
     )
+    fun submit() {
+        val typed = textState.text.toString()
+        if (typed.isBlank() && images.isEmpty() && files.isEmpty()) return
+        // Only the text goes: what is attached stays for the next message.
+        if (onCommand(typed)) {
+            textState.clearText()
+            return
+        }
+        onSend(typed.trim(), images.toList(), files.toList())
+        textState.clearText()
+        images.clear()
+        files.clear()
+    }
     // The same three parts in both layouts, so the board's composer is the chat's, only shorter.
     val field: @Composable (Modifier) -> Unit = { modifier ->
         Box(modifier.heightIn(min = 28.dp, max = 220.dp), contentAlignment = Alignment.CenterStart) {
@@ -1115,6 +1135,7 @@ private fun Composer(
                 // paste: without a receiver the keyboard says the app can't take them.
                 modifier = with(platform) {
                     Modifier.fillMaxWidth().focusRequester(focus).receiveImages(filesDir, onImage = { images += it }, onError = { attachError = it })
+                        .enterSends(textState, ::submit)
                 },
             )
         }
@@ -1147,17 +1168,7 @@ private fun Composer(
             Modifier
                 .size(size)
                 .background(if (canSend) Palette.button else Palette.border, CircleShape)
-                .clickable(enabled = canSend) {
-                    // Only the text goes: what is attached stays for the next message.
-                    if (onCommand(text)) {
-                        textState.clearText()
-                        return@clickable
-                    }
-                    onSend(text.trim(), images.toList(), files.toList())
-                    textState.clearText()
-                    images.clear()
-                    files.clear()
-                },
+                .clickable(enabled = canSend, onClick = ::submit),
             contentAlignment = Alignment.Center,
         ) { Icon(Icons.Filled.ArrowUpward, contentDescription = "Send", tint = Palette.onButton, modifier = Modifier.size(size * 0.54f)) }
     }

@@ -30,7 +30,7 @@ import javax.swing.JFrame
  *
  *   size 1280 800 | theme light|vs-dark | new | settings | back | close
  *   chat <id> | view <server path> | login | click <x> <y> | type <text>
- *   key escape|enter|tab | wait <ms> | snap <name>
+ *   key [cmd+|shift+]escape|enter|tab | wait <ms> | snap <name>
  */
 class Driver(private val dir: File, private val c: Container, private val window: () -> JFrame?, private val state: WindowState) {
     fun start() {
@@ -76,11 +76,16 @@ class Driver(private val dir: File, private val c: Container, private val window
             "type" -> ui { arg.forEach { ch -> keyTyped(ch) } }
             "key" -> ui {
                 key(
-                    when (arg) {
+                    when (arg.substringAfter('+')) {
                         "escape" -> KeyEvent.VK_ESCAPE
                         "enter" -> KeyEvent.VK_ENTER
                         "tab" -> KeyEvent.VK_TAB
                         else -> error("key $arg")
+                    },
+                    when (arg.substringBefore('+', "")) {
+                        "cmd" -> InputEvent.META_DOWN_MASK
+                        "shift" -> InputEvent.SHIFT_DOWN_MASK
+                        else -> 0
                     },
                 )
             }
@@ -132,10 +137,12 @@ class Driver(private val dir: File, private val c: Container, private val window
         target.dispatchEvent(KeyEvent(target, KeyEvent.KEY_TYPED, now, 0, KeyEvent.VK_UNDEFINED, ch))
     }
 
-    private fun key(code: Int) {
+    private fun key(code: Int, mods: Int = 0) {
         val target = window()?.mostRecentFocusOwner ?: layer() ?: return
         val now = System.currentTimeMillis()
-        target.dispatchEvent(KeyEvent(target, KeyEvent.KEY_PRESSED, now, 0, code, KeyEvent.CHAR_UNDEFINED))
-        target.dispatchEvent(KeyEvent(target, KeyEvent.KEY_RELEASED, now, 0, code, KeyEvent.CHAR_UNDEFINED))
+        target.dispatchEvent(KeyEvent(target, KeyEvent.KEY_PRESSED, now, mods, code, KeyEvent.CHAR_UNDEFINED))
+        // As a real press of Enter does, which also types its character.
+        if (code == KeyEvent.VK_ENTER) target.dispatchEvent(KeyEvent(target, KeyEvent.KEY_TYPED, now, mods, KeyEvent.VK_UNDEFINED, '\n'))
+        target.dispatchEvent(KeyEvent(target, KeyEvent.KEY_RELEASED, now, mods, code, KeyEvent.CHAR_UNDEFINED))
     }
 }

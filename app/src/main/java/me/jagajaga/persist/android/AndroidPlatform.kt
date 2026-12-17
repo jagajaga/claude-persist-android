@@ -35,6 +35,7 @@ class AndroidPlatform(context: Context) : Platform {
 
     override val cacheDir: File get() = app.cacheDir
     override val twoPane: Boolean = false
+    override val enterSends: Boolean = false
     override val notices: NoticeDisplay = AndroidNotices(app)
 
     override fun toast(text: String, long: Boolean) =
