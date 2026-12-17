@@ -160,6 +160,7 @@ private fun App(c: Container, onNothingToClose: () -> Unit) {
                     else -> onNothingToClose()
                 }
                 AppCommand.Back -> if (at != null && at != "main") nav.popBackStack()
+                AppCommand.SignIn -> if (at != "login") nav.navigate("login")
             }
         }
     }

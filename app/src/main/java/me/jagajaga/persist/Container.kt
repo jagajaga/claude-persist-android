@@ -141,7 +141,7 @@ class Container(
 }
 
 /** Asked of the screens from outside them: the menu bar, a keyboard shortcut. */
-enum class AppCommand { NewChat, Settings, CloseChat, Back }
+enum class AppCommand { NewChat, Settings, CloseChat, Back, SignIn }
 
 private const val BACKGROUND_GRACE_MS = 30_000L
 private const val SEND_GRACE_MS = 5 * 60_000L

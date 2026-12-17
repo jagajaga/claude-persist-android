@@ -127,6 +127,7 @@ fun main() {
             onPreviewKeyEvent = { event -> Keys.onWindowKey(event, c) },
         ) {
             LaunchedEffect(Unit) {
+                System.getenv("CLAUDE_PERSIST_DRIVER")?.let { Driver(java.io.File(it), c, { window }, state).start() }
                 window.minimumSize = Dimension(WindowMemory.MIN_WIDTH, WindowMemory.MIN_HEIGHT)
                 if (paths.isMac) MacChrome.unifiedTitleBar(window)
             }
@@ -185,6 +186,8 @@ private fun FrameWindowScope.AppMenus(c: Container, onClose: () -> Unit, onQuit:
             Item("New Chat", shortcut = shortcut(Key.N), onClick = { c.commands.tryEmit(AppCommand.NewChat) })
             Separator()
             Item("Close", shortcut = shortcut(Key.W), onClick = onClose)
+            Separator()
+            Item("Sign In Again…", onClick = { c.commands.tryEmit(AppCommand.SignIn) })
             if (!mac) {
                 Item("Settings", shortcut = shortcut(Key.Comma), onClick = { c.commands.tryEmit(AppCommand.Settings) })
                 Separator()
