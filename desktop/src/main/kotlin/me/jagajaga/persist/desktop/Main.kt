@@ -1,6 +1,7 @@
 package me.jagajaga.persist.desktop
 
 import androidx.compose.foundation.background
+import androidx.compose.foundation.window.WindowDraggableArea
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -159,7 +160,7 @@ private fun screens(): List<Rectangle> = runCatching {
  */
 @Composable
 fun FrameWindowScope.TitleStrip() {
-    androidx.compose.foundation.window.WindowDraggableArea {
+    WindowDraggableArea {
         TitleStripContent()
     }
 }

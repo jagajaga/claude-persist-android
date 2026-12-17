@@ -42,7 +42,7 @@ compose.desktop {
         mainClass = "me.jagajaga.persist.desktop.MainKt"
         jvmArgs += listOf("-Xmx1g", "-Dapple.awt.application.name=Claude Persist")
         nativeDistributions {
-            targetFormats(TargetFormat.Dmg, TargetFormat.App)
+            targetFormats(TargetFormat.Dmg)
             packageName = "Claude Persist"
             packageVersion = macVersion
             description = "Your Claude Persist chats on your Mac"
