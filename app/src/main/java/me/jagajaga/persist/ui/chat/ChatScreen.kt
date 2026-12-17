@@ -102,6 +102,7 @@ import androidx.compose.ui.unit.dp
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
+import me.jagajaga.persist.data.Mcp
 import me.jagajaga.persist.data.OutgoingFile
 import me.jagajaga.persist.data.OutgoingImage
 import me.jagajaga.persist.data.SessionInfo
@@ -170,6 +171,7 @@ fun ChatFrame(
         val turns = remember(events) { events.count { ThreadModel.isResult(it) } }
         LaunchedEffect(sessionId, turns) { runCatching { store.workPlaces(sessionId) }.onSuccess { places = it } }
         var optionsOpen by remember { mutableStateOf(false) }
+        var mcpOpen by remember(sessionId) { mutableStateOf(false) }
         var compactAsk by remember { mutableStateOf(false) }
         // One composer, following the chat in view; each chat keeps its own draft.
         key(sessionId) { Composer(
@@ -187,6 +189,8 @@ fun ChatFrame(
             onStopAgent = { taskId -> scope.launch { runCatching { store.stopAgent(sessionId, taskId) } } },
             onCompact = { compactAsk = true },
             onOptions = { optionsOpen = true },
+            // `/mcp` is the app's to answer, as the terminal's is Claude Code's: it opens the sheet and is never sent.
+            onCommand = { text -> Mcp.isCommand(text).also { if (it) mcpOpen = true } },
             onToggleBypass = {
                 session?.let { s ->
                     scope.launch {
@@ -197,6 +201,7 @@ fun ChatFrame(
             },
         ) { text, images, files -> store.send(sessionId, text, images, files) } }
         if (optionsOpen && session != null) OptionsSheet(store, session) { optionsOpen = false }
+        if (mcpOpen) McpSheet(store, sessionId) { mcpOpen = false }
         if (compactAsk) {
             val engineName = if (Engines.isGemini(session)) "Gemini" else "Claude"
             androidx.compose.material3.AlertDialog(
@@ -1076,6 +1081,8 @@ private fun Composer(
     onCompact: () -> Unit,
     onOptions: () -> Unit,
     onToggleBypass: () -> Unit,
+    /** A command the app answers itself (`/mcp`): true when it took the text, which then is not sent. */
+    onCommand: (String) -> Boolean = { false },
     onSend: (String, List<OutgoingImage>, List<OutgoingFile>) -> Unit,
 ) {
     // Each chat keeps what you had typed into it, across swipes to other chats.
@@ -1173,6 +1180,11 @@ private fun Composer(
                 .size(size)
                 .background(if (canSend) Palette.button else Palette.border, CircleShape)
                 .clickable(enabled = canSend) {
+                    // Only the text goes: what is attached stays for the next message.
+                    if (onCommand(text)) {
+                        textState.clearText()
+                        return@clickable
+                    }
                     onSend(text.trim(), images.toList(), files.toList())
                     textState.clearText()
                     images.clear()

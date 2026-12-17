@@ -781,6 +781,31 @@ class Store(
         return result
     }
 
+    // ---------------------------------------------------------------- MCP servers (/mcp)
+
+    private fun mcpParams(sessionId: String, server: String? = null, vararg more: Pair<String, JsonElement>): Map<String, JsonElement> =
+        buildMap {
+            put("sessionId", JsonPrimitive(sessionId))
+            server?.let { put("server", JsonPrimitive(it)) }
+            putAll(more)
+        }
+
+    /** The daemon may start Claude Code for the list, and a sign-in exchanges then reconnects (30s each): longer than an ordinary request. */
+    private suspend fun mcpPanel(op: String, params: Map<String, JsonElement>): McpPanel =
+        Mcp.panel(gw.request(op, params, timeoutMs = MCP_TIMEOUT_MS, waitForConnectionMs = 10_000)!!)
+
+    private val MCP_TIMEOUT_MS = 75_000L
+
+    suspend fun mcpServers(sessionId: String): McpPanel = mcpPanel("mcpServers", mcpParams(sessionId))
+    suspend fun mcpReconnect(sessionId: String, server: String): McpPanel = mcpPanel("mcpReconnect", mcpParams(sessionId, server))
+    suspend fun mcpSetEnabled(sessionId: String, server: String, enabled: Boolean): McpPanel =
+        mcpPanel("mcpSetEnabled", mcpParams(sessionId, server, "enabled" to JsonPrimitive(enabled)))
+    suspend fun mcpSignIn(sessionId: String, server: String): McpSignIn =
+        Mcp.signIn(gw.request("mcpSignIn", mcpParams(sessionId, server), timeoutMs = MCP_TIMEOUT_MS, waitForConnectionMs = 10_000)!!)
+    suspend fun mcpSignInCallback(sessionId: String, server: String, callbackUrl: String): McpPanel =
+        mcpPanel("mcpSignInCallback", mcpParams(sessionId, server, "callbackUrl" to JsonPrimitive(callbackUrl)))
+    suspend fun mcpSignOut(sessionId: String, server: String): McpPanel = mcpPanel("mcpSignOut", mcpParams(sessionId, server))
+
     // ---------------------------------------------------------------- feed, files, stats
 
     /**
