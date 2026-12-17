@@ -449,7 +449,7 @@ private fun PasteStep(signIn: McpSignIn, state: McpSheetState, actions: McpActio
                 value = state.pasted,
                 onValueChange = actions::paste,
                 label = { Text("Address from the browser") },
-                placeholder = { Text("http://localhost:…/callback?code=…", style = Type.small.copy(color = Palette.faint)) },
+                placeholder = { Text("localhost:…/callback?code=…", style = Type.small.copy(color = Palette.faint)) },
                 textStyle = Type.small.copy(color = Palette.text),
                 maxLines = 4,
                 isError = state.pasteError != null,
