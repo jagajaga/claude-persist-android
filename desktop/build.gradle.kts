@@ -1,6 +1,9 @@
 // Claude Persist for macOS: the shared app in a desktop window.
 // Run: gradle :desktop:run.  Package (on a Mac): gradle :desktop:packageDmg,
 // or scripts/build-mac.sh, which also signs and notarizes it when APPLE_TEAM_ID is set.
+import java.util.zip.ZipEntry
+import java.util.zip.ZipFile
+import java.util.zip.ZipOutputStream
 import org.jetbrains.compose.desktop.application.dsl.TargetFormat
 
 plugins {
@@ -76,4 +79,58 @@ tasks.withType<Test>().configureEach {
         showStackTraces = true
         showCauses = true
     }
+}
+
+// The app ships only what it can use: of the icon library (11,000 icons, 38 MB) just the icons some class names,
+// and Skia for this Mac's processor alone. Icons are found by reading the bundled classes, so a newly used icon
+// is picked up by itself.
+tasks.matching { it.name == "createDistributable" || it.name == "createReleaseDistributable" }.configureEach {
+    doLast {
+        val jars = outputs.files.asFileTree.matching { include("**/Contents/app/*.jar") }.files
+        if (jars.isEmpty()) return@doLast
+        slimIcons(jars)
+        val otherArch = if (System.getProperty("os.arch") == "aarch64") "x64" else "arm64"
+        jars.filter { it.name.startsWith("skiko-awt-runtime-macos") }.forEach { jar ->
+            rewriteJar(jar) { !it.startsWith("libskiko-macos-$otherArch") }
+        }
+    }
+}
+
+fun slimIcons(jars: Set<File>) {
+    val iconName = Regex("androidx/compose/material/icons/[A-Za-z0-9_/$]+")
+    fun named(bytes: ByteArray) = iconName.findAll(String(bytes, Charsets.ISO_8859_1)).map { it.value + ".class" }
+    val library = jars.single { it.name.startsWith("material-icons-extended") }
+    val icons = ZipFile(library).use { zip ->
+        zip.entries().asSequence().filter { it.name.endsWith(".class") }.associate { it.name to zip.getInputStream(it).readBytes() }
+    }
+    val todo = ArrayDeque<String>()
+    (jars - library).forEach { jar ->
+        ZipFile(jar).use { zip ->
+            zip.entries().asSequence().filter { it.name.endsWith(".class") }
+                .forEach { todo += named(zip.getInputStream(it).readBytes()) }
+        }
+    }
+    val used = mutableSetOf<String>()
+    while (todo.isNotEmpty()) {
+        val name = todo.removeFirst()
+        val bytes = icons[name] ?: continue
+        if (used.add(name)) todo += named(bytes)
+    }
+    check(used.isNotEmpty()) { "no icon of ${library.name} is used: the search is broken" }
+    rewriteJar(library) { !it.endsWith(".class") || it in used }
+    logger.lifecycle("kept ${used.size} of ${icons.size} icon classes")
+}
+
+fun rewriteJar(jar: File, keep: (String) -> Boolean) {
+    val slim = File(jar.parentFile, jar.name + ".slim")
+    ZipFile(jar).use { from ->
+        ZipOutputStream(slim.outputStream().buffered()).use { to ->
+            from.entries().asSequence().filter { !it.isDirectory && keep(it.name) }.forEach { entry ->
+                to.putNextEntry(ZipEntry(entry.name).apply { time = entry.time })
+                from.getInputStream(entry).use { it.copyTo(to) }
+                to.closeEntry()
+            }
+        }
+    }
+    check(jar.delete() && slim.renameTo(jar)) { "could not replace $jar" }
 }
