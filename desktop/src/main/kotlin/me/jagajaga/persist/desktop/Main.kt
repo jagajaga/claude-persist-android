@@ -66,6 +66,17 @@ class DesktopApp(val paths: DesktopPaths = DesktopPaths()) {
     val platform = DesktopPlatform(paths, cookies)
     val container = Container(settings, paths.data, platform, cookie = { cookies.header(settings.baseUrl) })
     val window = WindowMemory(prefs)
+    val updater = MacVersion.of(DesktopPlatform.appVersion()).let { version ->
+        val updates = java.io.File(paths.cache, "updates")
+        Updater(
+            container.scope,
+            MacInstall(MacInstall.running(), version, updates),
+            version,
+            updates,
+            fetch = { url, target, progress -> container.downloads.download(url, target, withLogin = false, onProgress = progress) },
+            releases = System.getenv("CLAUDE_PERSIST_RELEASES"),
+        )
+    }.also { platform.updater = it }
 
     /** Connected for as long as the app runs, hearing every chat, which is what notifications come from. */
     fun start() {
@@ -74,6 +85,7 @@ class DesktopApp(val paths: DesktopPaths = DesktopPaths()) {
         container.scope.launch {
             container.store.incoming.collect { (sessionId, event) -> runCatching { Notices.maybePost(container, sessionId, event) } }
         }
+        updater.start()
     }
 }
 
@@ -117,6 +129,7 @@ fun main() {
                 onQuit = { exitApplication() },
             )
         }
+        LaunchedEffect(Unit) { app.platform.quit = ::exitApplication }
         LaunchedEffect(visible, state.isMinimized) { AppVisibility.visible = visible && !state.isMinimized }
 
         Window(
@@ -133,7 +146,11 @@ fun main() {
             }
             val theme = Palette.theme
             LaunchedEffect(theme) { if (paths.isMac) MacChrome.windowAppearance(window, theme) }
-            AppMenus(c, onClose = { c.commands.tryEmit(AppCommand.CloseChat) }, onQuit = ::exitApplication)
+            AppMenus(c, onClose = { c.commands.tryEmit(AppCommand.CloseChat) }, onQuit = ::exitApplication, onUpdates = {
+                // Settings shows how the check goes, and has the button.
+                c.commands.tryEmit(AppCommand.Settings)
+                app.updater.check()
+            })
             PersistTheme {
                 CompositionLocalProvider(LocalContainer provides c) {
                     Box(Modifier.fillMaxSize().background(Palette.page)) {
@@ -178,7 +195,7 @@ fun TitleStripContent() {
 
 /** File, Edit, View and Window, with the shortcuts a Mac app has. */
 @Composable
-private fun FrameWindowScope.AppMenus(c: Container, onClose: () -> Unit, onQuit: () -> Unit) {
+private fun FrameWindowScope.AppMenus(c: Container, onClose: () -> Unit, onQuit: () -> Unit, onUpdates: () -> Unit) {
     val mac = DesktopPaths().isMac
     fun shortcut(key: Key, shift: Boolean = false) = KeyShortcut(key, meta = mac, ctrl = !mac, shift = shift)
     MenuBar {
@@ -216,6 +233,10 @@ private fun FrameWindowScope.AppMenus(c: Container, onClose: () -> Unit, onQuit:
             Item("Zoom", onClick = {
                 window.extendedState = if (window.extendedState == java.awt.Frame.MAXIMIZED_BOTH) java.awt.Frame.NORMAL else java.awt.Frame.MAXIMIZED_BOTH
             })
+        }
+        // Java can't add to the Mac's own application menu, where this would sit.
+        Menu("Help") {
+            Item("Check for Updates…", onClick = onUpdates)
         }
     }
 }
