@@ -57,6 +57,8 @@ fun ChatListScreen(
     onFork: (SessionInfo) -> Unit = {},
     /** Gemini's models, to name a Gemini chat's model. */
     geminiModels: List<me.jagajaga.persist.data.EngineModel> = emptyList(),
+    /** The chat open beside the list, in two panes: its row is marked. */
+    selected: String? = null,
 ) {
     var menuFor by remember { mutableStateOf<SessionInfo?>(null) }
     var renaming by remember { mutableStateOf<SessionInfo?>(null) }
@@ -89,7 +91,7 @@ fun ChatListScreen(
             }
             if (grouping == ChatGrouping.Recent) {
                 items(recent, key = { it.id }) { session ->
-                    ChatRow(session, showFolder = true, unread = unread(session), geminiModels = geminiModels, onMenu = { menuFor = session }) { onOpen(session) }
+                    ChatRow(session, showFolder = true, unread = unread(session), geminiModels = geminiModels, selected = session.id == selected, onMenu = { menuFor = session }) { onOpen(session) }
                     HorizontalDivider(color = Palette.border, modifier = Modifier.padding(start = 16.dp))
                 }
             } else for ((folder, list) in groups) {
@@ -104,7 +106,7 @@ fun ChatListScreen(
                     )
                 }
                 items(list, key = { it.id }) { session ->
-                    ChatRow(session, showFolder = false, unread = unread(session), geminiModels = geminiModels, onMenu = { menuFor = session }) { onOpen(session) }
+                    ChatRow(session, showFolder = false, unread = unread(session), geminiModels = geminiModels, selected = session.id == selected, onMenu = { menuFor = session }) { onOpen(session) }
                     HorizontalDivider(color = Palette.border, modifier = Modifier.padding(start = 16.dp))
                 }
             }
@@ -142,11 +144,11 @@ fun ChatListScreen(
 
 @OptIn(ExperimentalFoundationApi::class)
 @Composable
-private fun ChatRow(session: SessionInfo, showFolder: Boolean, unread: Boolean, geminiModels: List<me.jagajaga.persist.data.EngineModel>, onMenu: () -> Unit, onClick: () -> Unit) {
+private fun ChatRow(session: SessionInfo, showFolder: Boolean, unread: Boolean, geminiModels: List<me.jagajaga.persist.data.EngineModel>, selected: Boolean = false, onMenu: () -> Unit, onClick: () -> Unit) {
     Row(
         Modifier
             .fillMaxWidth()
-            .background(Palette.surface)
+            .background(if (selected) Palette.accentSoft else Palette.surface)
             .combinedClickable(onClick = onClick, onLongClick = onMenu)
             .padding(start = 16.dp, top = 12.dp, bottom = 12.dp, end = 4.dp),
         verticalAlignment = Alignment.CenterVertically,

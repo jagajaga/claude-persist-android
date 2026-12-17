@@ -113,11 +113,14 @@ class Driver(private val dir: File, private val c: Container, private val window
     /** A click at window content coordinates (points), straight to the layer: in-process, so no permission is needed. */
     private fun mouse(x: Int, y: Int) {
         ui {
-            val target = layer() ?: error("no Skia layer")
+            val layer = layer() ?: error("no Skia layer")
+            // The component that really listens is inside the layer (its canvas).
+            val target = javax.swing.SwingUtilities.getDeepestComponentAt(layer, x, y) ?: layer
+            val at = javax.swing.SwingUtilities.convertPoint(layer, x, y, target)
             val now = System.currentTimeMillis()
             for ((id, count) in listOf(MouseEvent.MOUSE_MOVED to 0, MouseEvent.MOUSE_PRESSED to 1, MouseEvent.MOUSE_RELEASED to 1, MouseEvent.MOUSE_CLICKED to 1)) {
                 val mods = if (id == MouseEvent.MOUSE_MOVED) 0 else InputEvent.BUTTON1_DOWN_MASK
-                target.dispatchEvent(MouseEvent(target, id, now, if (id == MouseEvent.MOUSE_RELEASED || id == MouseEvent.MOUSE_CLICKED) 0 else mods, x, y, count, false, MouseEvent.BUTTON1))
+                target.dispatchEvent(MouseEvent(target, id, now, if (id == MouseEvent.MOUSE_RELEASED || id == MouseEvent.MOUSE_CLICKED) 0 else mods, at.x, at.y, count, false, MouseEvent.BUTTON1))
             }
         }
     }

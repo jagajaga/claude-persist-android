@@ -344,6 +344,7 @@ private fun MainTabs(c: Container, nav: NavHostController, banner: @Composable (
                         sessions,
                         geminiModels = geminiModels,
                         onOpen = { chats.open(it.id) },
+                        selected = chats.selected,
                         onNew = { nav.navigate("new") },
                         viewed = viewed,
                         usage = usage?.let { u -> me.jagajaga.persist.ui.chat.Options.usageLine(u.windows) },
