@@ -11,11 +11,11 @@ import java.io.File
  * a server someone built in.
  */
 class NoBuiltInServerTest {
-    private val sources = File("src/main").walkTopDown().filter { it.isFile && it.extension in setOf("kt", "xml") }.toList()
+    private val sources = SourceTree.files("kt", "xml")
 
     @Test
     fun `the app's sources are where this test looks`() {
-        assertEquals(true, sources.any { it.name == "PersistApp.kt" })
+        assertEquals(true, sources.any { it.name == "Settings.kt" })
     }
 
     @Test
@@ -30,7 +30,7 @@ class NoBuiltInServerTest {
 
     @Test
     fun `settings have no default address`() {
-        val settings = File("src/main/java/me/jagajaga/persist/PersistApp.kt").readText()
+        val settings = SourceTree.find("Settings.kt").readText()
         assertEquals(false, settings.contains("DEFAULT_BASE_URL"))
         assertEquals(false, Regex("""getString\("baseUrl",\s*"[^"]""").containsMatchIn(settings))
     }

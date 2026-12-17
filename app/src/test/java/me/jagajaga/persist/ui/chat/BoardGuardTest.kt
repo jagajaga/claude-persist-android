@@ -7,8 +7,7 @@ import java.io.File
 
 /** The board's promises that live in how its screen is written. */
 class BoardGuardTest {
-    private val folder = File("src/main/java/me/jagajaga/persist/ui/chat")
-    private val source = File(folder, "BoardScreen.kt").readText() + File(folder, "TalkPanel.kt").readText() + File(folder, "AgentView.kt").readText()
+    private val source = listOf("BoardScreen.kt", "TalkPanel.kt", "AgentView.kt").joinToString("") { me.jagajaga.persist.SourceTree.find("ui/chat/$it").readText() }
 
     @Test
     fun `it never attaches to the chat, whose whole stream would then be sent`() {

@@ -1,6 +1,6 @@
 package me.jagajaga.persist.ui.chat
 
-import androidx.activity.compose.BackHandler
+import me.jagajaga.persist.platform.BackHandler
 import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
 import androidx.compose.animation.slideInVertically
@@ -45,7 +45,6 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.input.pointer.pointerInput
-import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
@@ -155,7 +154,7 @@ private fun TalkSheet(
     onClose: () -> Unit,
     onOpenInChat: (Int, Long) -> Unit,
 ) {
-    val context = LocalContext.current.applicationContext
+    val c = me.jagajaga.persist.platform.LocalContainer.current
     BackHandler(onBack = onClose)
     // Every reply you had not read when it was opened, or the last one; and
     // whatever comes while it is open. Fixed at opening: reading them must
@@ -165,7 +164,7 @@ private fun TalkSheet(
     val newest = shown.lastOrNull()
     LaunchedEffect(newest?.seq) {
         newest?.let { store.talk.markRead(sessionId, it.seq) }
-        me.jagajaga.persist.notify.Notifications.repliesSeen(context, sessionId)
+        me.jagajaga.persist.notify.Notices.repliesSeen(c, sessionId)
     }
     val lines = remember(shown, state.asked, outgoing) {
         fun you(m: TalkMessage) = Said("m${m.seq}", "You, ${moment(m.at)}", ThreadItem.User("m${m.seq}", TalkWords.said(m), emptyList(), sending = false))

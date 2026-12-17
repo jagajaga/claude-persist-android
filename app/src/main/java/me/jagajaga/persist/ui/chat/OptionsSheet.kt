@@ -1,7 +1,5 @@
 package me.jagajaga.persist.ui.chat
 
-import android.content.Intent
-import android.net.Uri
 import androidx.compose.foundation.background
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.clickable
@@ -33,7 +31,6 @@ import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
@@ -311,7 +308,7 @@ internal fun SignInDialog(store: Store, onDone: () -> Unit, account: String? = n
         TokenShown(account ?: "default", issued, onDone)
         return
     }
-    val context = LocalContext.current
+    val platform = me.jagajaga.persist.platform.LocalContainer.current.platform
     val scope = rememberCoroutineScope()
     var name by remember { mutableStateOf("") }
     // The panel's two choices: the account Claude Code itself uses here, or a new named one.
@@ -365,7 +362,7 @@ internal fun SignInDialog(store: Store, onDone: () -> Unit, account: String? = n
                         if (id == null) {
                             val started = store.startLogin(account ?: if (useDefault) "default" else name.trim(), if (forToken) "token" else "login")
                             loginId = started.loginId
-                            context.startActivity(Intent(Intent.ACTION_VIEW, Uri.parse(started.url)))
+                            platform.openInBrowser(started.url)
                         } else {
                             val result = store.submitLoginCode(id, code)
                             when {
@@ -390,7 +387,7 @@ internal fun SignInDialog(store: Store, onDone: () -> Unit, account: String? = n
  */
 @Composable
 internal fun GeminiSignInDialog(store: Store, onDone: () -> Unit, account: String? = null) {
-    val context = LocalContext.current
+    val platform = me.jagajaga.persist.platform.LocalContainer.current.platform
     val scope = rememberCoroutineScope()
     var name by remember { mutableStateOf("") }
     var useDefault by remember { mutableStateOf(true) }
@@ -441,7 +438,7 @@ internal fun GeminiSignInDialog(store: Store, onDone: () -> Unit, account: Strin
                             val target = account ?: if (useDefault) "default" else name.trim()
                             val started = store.startGeminiLogin(target)
                             loginId = started.loginId
-                            context.startActivity(Intent(Intent.ACTION_VIEW, Uri.parse(started.url)))
+                            platform.openInBrowser(started.url)
                         } else {
                             val status = store.finishGeminiLogin(id, code.trim())
                             if (status.signedIn) onDone() else message = "That didn't sign in. Try the code again."

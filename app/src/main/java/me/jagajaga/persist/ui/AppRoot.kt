@@ -1,0 +1,773 @@
+package me.jagajaga.persist.ui
+
+import me.jagajaga.persist.ui.chat.Engines
+import androidx.compose.foundation.background
+import androidx.compose.foundation.clickable
+import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.statusBarsPadding
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.automirrored.filled.ArrowBack
+import androidx.compose.material.icons.filled.Chat
+import androidx.compose.material.icons.filled.DynamicFeed
+import androidx.compose.material.icons.filled.Download
+import androidx.compose.material.icons.filled.Folder
+import androidx.compose.material.icons.filled.Memory
+import androidx.compose.material.icons.filled.Settings
+import androidx.compose.material3.Button
+import androidx.compose.material3.ButtonDefaults
+import androidx.compose.material3.Icon
+import androidx.compose.material3.IconButton
+import androidx.compose.material3.NavigationBar
+import androidx.compose.material3.NavigationBarItem
+import androidx.compose.material3.OutlinedButton
+import androidx.compose.material3.OutlinedTextField
+import androidx.compose.material3.Scaffold
+import androidx.compose.material3.Text
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.DisposableEffect
+import androidx.compose.runtime.CompositionLocalProvider
+import androidx.compose.ui.platform.LocalUriHandler
+import androidx.navigation.NavType
+import androidx.navigation.navArgument
+import me.jagajaga.persist.ui.viewer.AppUriHandler
+import me.jagajaga.persist.ui.viewer.ViewerScreen
+import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.foundation.verticalScroll
+import androidx.compose.material3.TextButton
+import androidx.compose.runtime.collectAsState
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableIntStateOf
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberCoroutineScope
+import androidx.compose.runtime.saveable.rememberSaveable
+import androidx.compose.runtime.setValue
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.unit.dp
+import androidx.navigation.NavHostController
+import androidx.navigation.compose.NavHost
+import androidx.navigation.compose.composable
+import androidx.navigation.compose.currentBackStackEntryAsState
+import androidx.navigation.compose.rememberNavController
+import kotlinx.coroutines.launch
+import me.jagajaga.persist.net.ConnectionState
+import me.jagajaga.persist.ui.ChatListScreen
+import me.jagajaga.persist.ui.ConnectionBanner
+import me.jagajaga.persist.ui.FeedScreen
+import me.jagajaga.persist.ui.FilesScreen
+import me.jagajaga.persist.ui.Palette
+import me.jagajaga.persist.ui.PersistTheme
+import me.jagajaga.persist.ui.ThemeChoice
+import androidx.compose.ui.graphics.toArgb
+import androidx.compose.ui.semantics.selected
+import androidx.compose.ui.semantics.semantics
+import me.jagajaga.persist.ui.StatsBar
+import me.jagajaga.persist.ui.StatsScreen
+import me.jagajaga.persist.ui.Type
+import me.jagajaga.persist.ui.chat.ChatPager
+
+import me.jagajaga.persist.AppCommand
+import me.jagajaga.persist.Container
+import androidx.compose.foundation.layout.fillMaxHeight
+import androidx.compose.foundation.layout.width
+import androidx.compose.runtime.SideEffect
+import me.jagajaga.persist.ui.viewer.uriEncode
+
+/** No server yet (a fresh install, or an update from a version with one built in): ask for it first. */
+/**
+ * Where a chat opens: on its own screen, or -- in a window wide enough for
+ * two panes -- beside the chat list, which stays where it was.
+ */
+private class ChatNav(val nav: NavHostController) {
+    var wide by mutableStateOf(false)
+
+    /** The chat beside the list, in two panes. */
+    var selected by mutableStateOf<String?>(null)
+
+    fun open(id: String) {
+        if (wide) {
+            selected = id
+            if (nav.currentDestination?.route != "main") nav.popBackStack("main", inclusive = false)
+        } else {
+            nav.navigate("chat/$id")
+        }
+    }
+
+    /** From a screen that made the chat (New chat, Import): that screen goes, the chat opens. */
+    fun openInstead(id: String) {
+        if (wide) open(id) else { nav.popBackStack(); nav.navigate("chat/$id") }
+    }
+}
+
+private val LocalChats = androidx.compose.runtime.staticCompositionLocalOf<ChatNav> { error("no ChatNav") }
+
+/**
+ * The whole app, on any platform. [onNothingToClose] is what "close"
+ * (Cmd+W) does when no chat is open to close: a desktop hides its window.
+ */
+@Composable
+fun Root(c: Container, onNothingToClose: () -> Unit = {}) {
+    var hasServer by remember { mutableStateOf(c.settings.hasServer) }
+    if (hasServer) {
+        App(c, onNothingToClose)
+    } else {
+        me.jagajaga.persist.ui.ServerSetupScreen(c) {
+            hasServer = true
+            c.onForeground()
+        }
+    }
+}
+
+@Composable
+private fun App(c: Container, onNothingToClose: () -> Unit) {
+    me.jagajaga.persist.ui.Pulse.Driver()
+    val nav = rememberNavController()
+    val chats = remember(nav) { ChatNav(nav) }
+    val state by c.gateway.state.collectAsState()
+    val outgoing by c.store.outgoing.collectAsState()
+    val route = nav.currentBackStackEntryAsState().value?.destination?.route
+
+    // A tapped notification: straight to its chat.
+    val pending by c.pendingOpen.collectAsState()
+    LaunchedEffect(pending) {
+        pending?.let { id ->
+            // Over whatever is open, a chat included: back to the list, then
+            // that chat. "Single top" kept a chat already on screen there,
+            // so a notification for another chat opened the wrong one.
+            if (chats.wide) chats.open(id) else nav.navigate("chat/$id") { popUpTo("main") }
+            c.pendingOpen.value = null
+        }
+    }
+
+    // The menu bar and its shortcuts, on a desktop.
+    LaunchedEffect(nav) {
+        c.commands.collect { command ->
+            val at = nav.currentDestination?.route
+            when (command) {
+                AppCommand.NewChat -> if (at != "new") nav.navigate("new")
+                AppCommand.Settings -> if (at != "settings") nav.navigate("settings")
+                AppCommand.CloseChat -> when {
+                    at != null && at != "main" -> nav.popBackStack()
+                    chats.selected != null -> chats.selected = null
+                    else -> onNothingToClose()
+                }
+                AppCommand.Back -> if (at != null && at != "main") nav.popBackStack()
+            }
+        }
+    }
+
+    // An expired Authelia session takes you to its login, once, by itself.
+    LaunchedEffect(state) {
+        if (state is ConnectionState.NeedsLogin && route != "login") nav.navigate("login")
+    }
+
+    val sending by c.store.sendStatus.collectAsState()
+    val banner: @Composable () -> Unit = {
+        ConnectionBanner(
+            state = state,
+            queued = outgoing.size,
+            onLogin = { nav.navigate("login") },
+            onRetry = { c.gateway.reconnectNow() },
+            sending = sending,
+            onSendNow = { c.store.sendNow() },
+        )
+    }
+
+    val uriHandler = remember(nav) {
+        AppUriHandler(
+            openExternal = { c.platform.openInBrowser(it) },
+            openFile = { path, line -> nav.navigate("view?path=" + uriEncode(path) + (line?.let { "&line=$it" } ?: "")) },
+        )
+    }
+    // Every link in the app goes through this, whatever Compose would do with it.
+    val systemHandler = LocalUriHandler.current
+    DisposableEffect(uriHandler) {
+        me.jagajaga.persist.ui.viewer.LinkRouter.handler = uriHandler
+        me.jagajaga.persist.ui.viewer.LinkRouter.fallback = { runCatching { systemHandler.openUri(it) } }
+        onDispose { if (me.jagajaga.persist.ui.viewer.LinkRouter.handler === uriHandler) me.jagajaga.persist.ui.viewer.LinkRouter.handler = null }
+    }
+    CompositionLocalProvider(LocalUriHandler provides uriHandler, LocalChats provides chats) {
+    Column(Modifier.fillMaxSize().background(Palette.page).statusBarsPadding()) {
+        StatsBar(c.store, onOpen = { nav.navigate("server") { launchSingleTop = true } })
+        Box(Modifier.weight(1f)) {
+        NavHost(nav, startDestination = "main") {
+            composable("server") {
+                Column(Modifier.fillMaxSize()) {
+                    Row(verticalAlignment = Alignment.CenterVertically) {
+                        IconButton(onClick = { nav.popBackStack() }) { Icon(Icons.AutoMirrored.Filled.ArrowBack, contentDescription = "Back") }
+                        Text("Server", style = Type.title.copy(fontWeight = FontWeight.SemiBold))
+                    }
+                    StatsScreen(c.store)
+                }
+            }
+            composable("move/{id}") { entry ->
+                val id = entry.arguments?.getString("id") ?: return@composable
+                MoveChat(c, id, nav)
+            }
+            composable(
+                "view?path={path}&line={line}",
+                arguments = listOf(
+                    navArgument("path") { type = NavType.StringType },
+                    navArgument("line") { type = NavType.IntType; defaultValue = 0 },
+                ),
+            ) { entry ->
+                ViewerScreen(c, entry.arguments?.getString("path") ?: "/", line = entry.arguments?.getInt("line")?.takeIf { it > 0 }) { nav.popBackStack() }
+            }
+            composable("main") { MainPanes(c, nav, chats, banner) }
+            composable("chat/{id}") { entry ->
+                val id = entry.arguments?.getString("id") ?: return@composable
+                ChatPager(c.store, id, onBack = { nav.popBackStack() }, onMove = { sid -> nav.navigate("move/$sid") }, banner = banner)
+            }
+            composable("new") { NewChat(c, nav) }
+            composable("login") {
+                c.platform.LoginScreen(c.settings.baseUrl) {
+                    c.gateway.reconnectNow()
+                    nav.popBackStack()
+                }
+            }
+            composable("settings") { SettingsScreen(c, nav) }
+            composable("import") { ImportScreen(c, nav) }
+        }
+        }
+    }
+    }
+}
+
+private enum class Tab(val label: String) { Chats("Chats"), Feed("Feed"), Files("Files"), Server("Server") }
+
+@Composable
+private fun MainPanes(c: Container, nav: NavHostController, chats: ChatNav, banner: @Composable () -> Unit) {
+    androidx.compose.foundation.layout.BoxWithConstraints(Modifier.fillMaxSize()) {
+        val wide = Layout.twoPane(maxWidth, c.platform.twoPane)
+        SideEffect { chats.wide = wide }
+        val selected = chats.selected
+        // Narrowed back to one pane with a chat open beside the list: it stays open, on its own screen.
+        LaunchedEffect(wide) {
+            if (!wide && selected != null) {
+                chats.selected = null
+                nav.navigate("chat/$selected")
+            }
+        }
+        if (!wide) {
+            MainTabs(c, nav, banner)
+        } else {
+            Row(Modifier.fillMaxSize()) {
+                Box(Modifier.width(Layout.LIST_WIDTH).fillMaxHeight()) { MainTabs(c, nav, banner) }
+                androidx.compose.material3.VerticalDivider(color = Palette.border)
+                Box(Modifier.weight(1f).fillMaxHeight()) {
+                    if (selected != null) {
+                        // Keyed: another chat is a new pager, opening at that chat.
+                        androidx.compose.runtime.key(selected) {
+                            ChatPager(c.store, selected, onBack = { chats.selected = null }, onMove = { sid -> nav.navigate("move/$sid") }, banner = {})
+                        }
+                    } else {
+                        NoChatOpen()
+                    }
+                }
+            }
+        }
+    }
+}
+
+/** The empty side of two panes, before a chat is picked. */
+@Composable
+private fun NoChatOpen() {
+    Box(Modifier.fillMaxSize().background(Palette.page), contentAlignment = Alignment.Center) {
+        Column(horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.spacedBy(6.dp)) {
+            Text("No chat open", style = Type.title.copy(color = Palette.muted))
+            Text("Pick one from the list, or start a new one.", style = Type.small.copy(color = Palette.faint))
+        }
+    }
+}
+
+@Composable
+private fun MainTabs(c: Container, nav: NavHostController, banner: @Composable () -> Unit) {
+    val chats = LocalChats.current
+    var tab by rememberSaveable { mutableIntStateOf(0) }
+    val sessions by c.store.sessions.collectAsState()
+    val feed by c.store.feed.collectAsState()
+    Scaffold(
+        containerColor = Palette.page,
+        bottomBar = {
+            NavigationBar(containerColor = Palette.surface) {
+                Tab.entries.forEachIndexed { index, t ->
+                    NavigationBarItem(
+                        selected = tab == index,
+                        onClick = { tab = index },
+                        label = { Text(t.label) },
+                        icon = {
+                            Icon(
+                                when (t) {
+                                    Tab.Chats -> Icons.Filled.Chat
+                                    Tab.Feed -> Icons.Filled.DynamicFeed
+                                    Tab.Files -> Icons.Filled.Folder
+                                    Tab.Server -> Icons.Filled.Memory
+                                },
+                                contentDescription = t.label,
+                            )
+                        },
+                    )
+                }
+            }
+        },
+    ) { inner ->
+        Column(Modifier.fillMaxSize().padding(inner)) {
+            Row(
+                Modifier.fillMaxWidth().background(Palette.surface).padding(start = 16.dp),
+                verticalAlignment = Alignment.CenterVertically,
+            ) {
+                Text(Tab.entries[tab].label, style = Type.title.copy(fontWeight = FontWeight.SemiBold), modifier = Modifier.weight(1f))
+                if (Tab.entries[tab] == Tab.Chats) {
+                    IconButton(onClick = { nav.navigate("import") }) {
+                        Icon(Icons.Filled.Download, contentDescription = "Import a Claude Code session")
+                    }
+                }
+                IconButton(onClick = { nav.navigate("settings") }) { Icon(Icons.Filled.Settings, contentDescription = "Settings") }
+            }
+            banner()
+            when (Tab.entries[tab]) {
+                Tab.Chats -> {
+                    val viewed by c.store.viewed.collectAsState()
+                    val usage by c.store.usage.collectAsState()
+                    val geminiModels by c.store.geminiModels.collectAsState()
+                    val scope = rememberCoroutineScope()
+                    ChatListScreen(
+                        sessions,
+                        geminiModels = geminiModels,
+                        onOpen = { chats.open(it.id) },
+                        onNew = { nav.navigate("new") },
+                        viewed = viewed,
+                        usage = usage?.let { u -> me.jagajaga.persist.ui.chat.Options.usageLine(u.windows) },
+                        onRename = { s, title -> scope.launch { runCatching { c.store.rename(s.id, title) } } },
+                        onDelete = { s -> scope.launch { runCatching { c.store.delete(s.id) } } },
+                        onNewHere = { s ->
+                            scope.launch {
+                                // Another chat like this one: on Gemini too, when this one is.
+                                runCatching { c.store.createSession(s.cwd, s.cwd.trimEnd('/').substringAfterLast('/') + "-", s.engine?.takeIf { it == Engines.GEMINI }) }
+                                    .onSuccess { info -> chats.open(info.id) }
+                                    .onFailure { c.platform.toast("Couldn't start a chat: ${it.message}", long = true) }
+                            }
+                        },
+                        onFork = { s ->
+                            scope.launch {
+                                runCatching { c.store.fork(s.id) }
+                                    .onSuccess { info -> chats.open(info.id) }
+                                    .onFailure { c.platform.toast("Couldn't fork: ${it.message}", long = true) }
+                            }
+                        },
+                    )
+                }
+                Tab.Feed -> FeedScreen(c.store, feed) { id ->
+                    // What was tapped is a message, so the chat and not its tasks.
+                    c.store.boards.showTasks(id, false)
+                    chats.open(id)
+                }
+                Tab.Files -> FilesScreen(c.store, startPath = homeGuess(c))
+                Tab.Server -> StatsScreen(c.store)
+            }
+        }
+    }
+}
+
+/** Where the work lives: the common parent of the chats' folders, else /. */
+private fun homeGuess(c: Container): String {
+    val cwds = c.store.sessions.value.map { it.cwd }
+    if (cwds.isEmpty()) return "/"
+    var prefix = cwds.first()
+    for (cwd in cwds) while (!cwd.startsWith(prefix)) prefix = prefix.substringBeforeLast('/', "")
+    return prefix.trimEnd('/').ifEmpty { "/" }
+}
+
+/** A new chat: choose its folder on the server, then name it if you like. */
+@Composable
+private fun NewChat(c: Container, nav: NavHostController) {
+    val chats = LocalChats.current
+    var folder by remember { mutableStateOf<String?>(null) }
+    var title by remember { mutableStateOf("") }
+    var error by remember { mutableStateOf<String?>(null) }
+    // Claude unless Gemini is picked; Gemini is offered only once Antigravity is signed in on the server.
+    var engine by remember { mutableStateOf(Engines.CLAUDE) }
+    val gemini by c.store.gemini.collectAsState()
+    val geminiAccounts by c.store.geminiAccounts.collectAsState()
+    LaunchedEffect(Unit) { c.store.refreshGemini() }
+    val offerGemini = Engines.offerGemini(gemini, geminiAccounts)
+    val startOn = if (offerGemini && engine == Engines.GEMINI) Engines.GEMINI else null
+    val scope = rememberCoroutineScope()
+    val chosen = folder
+    Column(Modifier.fillMaxSize().background(Palette.page)) {
+        Row(verticalAlignment = Alignment.CenterVertically) {
+            IconButton(onClick = { if (chosen != null) folder = null else nav.popBackStack() }) {
+                Icon(Icons.AutoMirrored.Filled.ArrowBack, contentDescription = "Back")
+            }
+            Text(if (chosen == null) "New chat: choose its folder" else "New chat", style = Type.title.copy(fontWeight = FontWeight.SemiBold))
+        }
+        // Above both steps, so a folder made and started at once starts on the engine picked.
+        if (offerGemini) {
+            Row(
+                Modifier.padding(start = 16.dp, end = 16.dp, bottom = 8.dp),
+                horizontalArrangement = Arrangement.spacedBy(8.dp),
+                verticalAlignment = Alignment.CenterVertically,
+            ) {
+                Text("Runs on", style = Type.small)
+                me.jagajaga.persist.ui.Toggle("Claude", engine == Engines.CLAUDE) { engine = Engines.CLAUDE }
+                me.jagajaga.persist.ui.Toggle("Gemini", engine == Engines.GEMINI) { engine = Engines.GEMINI }
+            }
+        }
+        if (chosen == null) {
+            // Named after its folder to start with, as the panel does: "blooper2.0-".
+            FilesScreen(
+                c.store,
+                startPath = homeGuess(c),
+                pickFolder = { folder = it; if (title.isBlank()) title = it.trimEnd('/').substringAfterLast('/') + "-" },
+                // A folder made for this chat: no second step, the chat starts in it at once.
+                startChatIn = { made ->
+                    scope.launch {
+                        runCatching { c.store.createSession(made, made.trimEnd('/').substringAfterLast('/') + "-", startOn) }
+                            .onSuccess { info -> chats.openInstead(info.id) }
+                            .onFailure { folder = made; error = it.message }
+                    }
+                },
+            )
+        } else {
+            Column(Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
+                Text("In $chosen", style = Type.small)
+                OutlinedTextField(value = title, onValueChange = { title = it }, label = { Text("Name (optional)") }, singleLine = true, modifier = Modifier.fillMaxWidth())
+                error?.let { Text(it, style = Type.small.copy(color = Palette.error)) }
+                Button(
+                    onClick = {
+                        scope.launch {
+                            runCatching { c.store.createSession(chosen, title, startOn) }
+                                .onSuccess { info -> chats.openInstead(info.id) }
+                                .onFailure { error = it.message }
+                        }
+                    },
+                    colors = ButtonDefaults.buttonColors(containerColor = Palette.button, contentColor = Palette.onButton),
+                ) { Text("Start chat") }
+            }
+        }
+    }
+}
+
+@Composable
+private fun SettingsScreen(c: Container, nav: NavHostController) {
+    Column(
+        Modifier.fillMaxSize().background(Palette.page).verticalScroll(androidx.compose.foundation.rememberScrollState()).padding(16.dp),
+        verticalArrangement = Arrangement.spacedBy(12.dp),
+    ) {
+        Row(verticalAlignment = Alignment.CenterVertically) {
+            IconButton(onClick = { nav.popBackStack() }) { Icon(Icons.AutoMirrored.Filled.ArrowBack, contentDescription = "Back") }
+            Text("Settings", style = Type.title.copy(fontWeight = FontWeight.SemiBold))
+        }
+        me.jagajaga.persist.ui.ServerForm(c, buttonLabel = "Save") {
+            c.gateway.reconnectNow()
+            nav.popBackStack()
+        }
+        OutlinedButton(onClick = { nav.navigate("login") }) { Text("Log in again") }
+        ThemeSection(c)
+        NotifySection(c)
+        AccountsSection(c)
+        GeminiSection(c)
+        c.platform.UpdateSection(c)
+        OutlinedButton(onClick = {
+            c.platform.logOut()
+            c.gateway.reconnectNow()
+        }) { Text("Log out") }
+    }
+}
+
+/**
+ * Claude accounts on the server: sign an expired one in again, or make a
+ * long-lived token for a bot. Neither switches the account in use, so running
+ * chats are not interrupted.
+ */
+@Composable
+private fun AccountsSection(c: Container) {
+    val accounts by c.store.accounts.collectAsState()
+    LaunchedEffect(Unit) { c.store.refreshOptions() }
+    var signIn by remember { mutableStateOf<String?>(null) }
+    var token by remember { mutableStateOf<String?>(null) }
+    var refreshAfter by remember { mutableStateOf(false) }
+    LaunchedEffect(refreshAfter) { if (refreshAfter) { c.store.refreshOptions(); refreshAfter = false } }
+    fun nameOf(a: me.jagajaga.persist.data.AccountInfo) = if (a.configDir == null) "default" else a.name
+    Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
+        Text("Claude accounts", style = Type.small.copy(fontWeight = FontWeight.SemiBold))
+        if (accounts.isEmpty()) Text("Loading…", style = Type.tiny)
+        for (a in accounts) {
+            val dead = !a.signedIn || a.loginExpired
+            Row(verticalAlignment = Alignment.CenterVertically) {
+                Column(Modifier.weight(1f)) {
+                    Text(a.name + if (a.active) " · in use" else "", style = Type.body)
+                    a.email?.let { Text(it, style = Type.small.copy(color = Palette.muted), maxLines = 1, overflow = androidx.compose.ui.text.style.TextOverflow.Ellipsis) }
+                    // Its limits: each window's use and when it resets; a used-up one in red.
+                    for (line in me.jagajaga.persist.ui.chat.Options.limitLines(a, System.currentTimeMillis())) {
+                        Text(
+                            "${line.label} ${line.percent}%" + (line.resets?.let { " · $it" } ?: ""),
+                            style = Type.tiny.copy(color = if (line.full) Palette.error else Palette.muted),
+                        )
+                    }
+                    Text(
+                        when {
+                            !a.signedIn -> "Not signed in"
+                            a.loginExpired -> "Login expired"
+                            else -> "Signed in"
+                        },
+                        style = Type.tiny.copy(color = if (dead) Palette.error else Palette.muted),
+                    )
+                }
+                if (dead) TextButton(onClick = { signIn = nameOf(a) }) { Text("Sign in again") }
+                TextButton(onClick = { token = nameOf(a) }) { Text("Token for a bot") }
+            }
+        }
+        Text("Signing in again or making a token leaves the account in use as it is, so running chats keep going.", style = Type.tiny)
+    }
+    signIn?.let { name -> me.jagajaga.persist.ui.chat.SignInDialog(c.store, onDone = { signIn = null; refreshAfter = true }, account = name) }
+    token?.let { name -> me.jagajaga.persist.ui.chat.SignInDialog(c.store, onDone = { token = null }, account = name, forToken = true) }
+}
+
+/**
+ * Gemini, through Antigravity on the server: all known Google accounts, their
+ * active marker and quotas, and adding/re-signing into accounts. Falls back
+ * gracefully to single-account `geminiStatus` on older servers.
+ */
+@Composable
+private fun GeminiSection(c: Container) {
+    val status by c.store.gemini.collectAsState()
+    val accounts by c.store.geminiAccounts.collectAsState()
+    var signInTarget by remember { mutableStateOf<String?>(null) }
+    var addAccount by remember { mutableStateOf(false) }
+    var refreshAfter by remember { mutableStateOf(false) }
+    LaunchedEffect(refreshAfter) { if (refreshAfter) { c.store.refreshGemini(); refreshAfter = false } }
+    val s = status
+    if (s == null && accounts.isEmpty()) return
+    Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
+        Text("Gemini (Antigravity)", style = Type.small.copy(fontWeight = FontWeight.SemiBold))
+        if (accounts.isNotEmpty()) {
+            if (s?.installed == false) {
+                Text("Antigravity isn't installed on the server", style = Type.tiny.copy(color = Palette.error))
+            } else {
+                val now = System.currentTimeMillis()
+                for (a in accounts) {
+                    val dead = !a.signedIn || a.loginExpired
+                    Row(verticalAlignment = Alignment.CenterVertically) {
+                        Column(Modifier.weight(1f)) {
+                            Text(a.name + if (a.active) " · in use" else "", style = Type.body)
+                            a.email?.let { Text(it, style = Type.small.copy(color = Palette.muted), maxLines = 1, overflow = androidx.compose.ui.text.style.TextOverflow.Ellipsis) }
+                            for (line in Engines.quotaLines(a, now)) {
+                                Text(line.text, style = Type.tiny.copy(color = if (line.empty) Palette.error else Palette.muted))
+                            }
+                            Text(
+                                when {
+                                    !a.signedIn -> "Not signed in"
+                                    a.loginExpired -> "Login expired"
+                                    else -> "Signed in"
+                                },
+                                style = Type.tiny.copy(color = if (dead) Palette.error else Palette.muted),
+                            )
+                        }
+                        if (dead) {
+                            TextButton(onClick = { signInTarget = if (a.configDir == null) "default" else a.name }) {
+                                Text(if (!a.signedIn) "Sign in to Gemini" else "Sign in again")
+                            }
+                        }
+                    }
+                }
+                OutlinedButton(onClick = { addAccount = true }) { Text("Add Google account…") }
+            }
+        } else if (s != null) {
+            Row(verticalAlignment = Alignment.CenterVertically) {
+                Column(Modifier.weight(1f)) {
+                    s.email?.let { Text(it, style = Type.body, maxLines = 1, overflow = androidx.compose.ui.text.style.TextOverflow.Ellipsis) }
+                    for (line in Engines.quotaLines(s, System.currentTimeMillis())) {
+                        Text(line.text, style = Type.tiny.copy(color = if (line.empty) Palette.error else Palette.muted))
+                    }
+                    Text(
+                        when {
+                            !s.installed -> "Antigravity isn't installed on the server"
+                            s.signedIn -> "Signed in"
+                            else -> "Not signed in"
+                        },
+                        style = Type.tiny.copy(color = if (s.signedIn) Palette.muted else Palette.error),
+                    )
+                }
+                if (s.installed && !s.signedIn) TextButton(onClick = { signInTarget = "default" }) { Text("Sign in to Gemini") }
+            }
+        }
+    }
+    signInTarget?.let { target ->
+        me.jagajaga.persist.ui.chat.GeminiSignInDialog(c.store, account = target, onDone = { signInTarget = null; refreshAfter = true })
+    }
+    if (addAccount) {
+        me.jagajaga.persist.ui.chat.GeminiSignInDialog(c.store, onDone = { addAccount = false; refreshAfter = true })
+    }
+}
+
+/**
+ * Two switches: when a chat needs you (a permission like "Allow Bash?", or a
+ * question), and when a turn finishes. They arrive through Google when the
+ * server sends them that way, and over a background connection otherwise.
+ */
+@Composable
+private fun NotifySection(c: Container) {
+    var needsMe by remember { mutableStateOf(c.settings.notifyNeedsMe) }
+    var done by remember { mutableStateOf(c.settings.notifyDone) }
+    fun apply() {
+        c.settings.notifyNeedsMe = needsMe
+        c.settings.notifyDone = done
+        c.platform.followNotifications()
+        c.pushPreferencesChanged()
+    }
+    // Asked for once, the first time either switch goes on.
+    val askPermission = c.platform.rememberNotifyPermission()
+    fun switch(want: Boolean, set: (Boolean) -> Unit) {
+        if (want) {
+            askPermission { granted -> set(granted); apply() }
+        } else {
+            set(want)
+            apply()
+        }
+    }
+    Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
+        Text("Notifications", style = Type.small.copy(fontWeight = FontWeight.SemiBold))
+        NotifyRow("When a chat needs me", "A permission to allow (\"Allow Bash?\") or a question to answer", needsMe) { want -> switch(want) { needsMe = it } }
+        NotifyRow("When a turn finishes", "With the first line of what it did", done) { want -> switch(want) { done = it } }
+        if (needsMe || done) {
+            Text(
+                c.platform.notifyExplanation(c.settings.pushActive),
+                style = Type.tiny,
+            )
+        }
+    }
+}
+
+/** Light, or VS Code's Dark (Visual Studio): every screen repaints at once. */
+@Composable
+private fun ThemeSection(c: Container) {
+    Column(verticalArrangement = Arrangement.spacedBy(2.dp)) {
+        Text("Theme", style = Type.small.copy(fontWeight = FontWeight.SemiBold))
+        for (choice in ThemeChoice.entries) {
+            val selected = Palette.theme == choice
+            Row(
+                Modifier
+                    .fillMaxWidth()
+                    .clickable {
+                        c.settings.theme = choice.id
+                        Palette.theme = choice
+                    }
+                    .semantics { this.selected = selected },
+                verticalAlignment = Alignment.CenterVertically,
+            ) {
+                androidx.compose.material3.RadioButton(selected = selected, onClick = null, modifier = Modifier.padding(end = 10.dp, top = 10.dp, bottom = 10.dp))
+                Text(choice.label, style = Type.body)
+            }
+        }
+    }
+}
+
+@Composable
+private fun NotifyRow(title: String, detail: String, on: Boolean, onChange: (Boolean) -> Unit) {
+    Row(verticalAlignment = Alignment.CenterVertically) {
+        Column(Modifier.weight(1f)) {
+            Text(title, style = Type.body)
+            Text(detail, style = Type.tiny)
+        }
+        androidx.compose.material3.Switch(
+            checked = on,
+            onCheckedChange = onChange,
+            colors = androidx.compose.material3.SwitchDefaults.colors(uncheckedThumbColor = Palette.switchOff, uncheckedBorderColor = Palette.switchOff),
+        )
+    }
+}
+
+/** Bring an existing Claude Code conversation on the server in as a chat, as the panel's Import does. */
+@Composable
+private fun ImportScreen(c: Container, nav: NavHostController) {
+    val chats = LocalChats.current
+    val scope = rememberCoroutineScope()
+    var list by remember { mutableStateOf<List<me.jagajaga.persist.data.ClaudeSessionCandidate>?>(null) }
+    var error by remember { mutableStateOf<String?>(null) }
+    var busy by remember { mutableStateOf(false) }
+    LaunchedEffect(Unit) {
+        runCatching { c.store.claudeSessions() }.onSuccess { list = it.sortedByDescending { s -> s.mtimeMs } }.onFailure { error = it.message }
+    }
+    Column(Modifier.fillMaxSize().background(Palette.page)) {
+        Row(verticalAlignment = Alignment.CenterVertically) {
+            IconButton(onClick = { nav.popBackStack() }) { Icon(Icons.AutoMirrored.Filled.ArrowBack, contentDescription = "Back") }
+            Text("Import a Claude Code session", style = Type.title.copy(fontWeight = FontWeight.SemiBold))
+        }
+        error?.let { Text(it, style = Type.small.copy(color = Palette.error), modifier = Modifier.padding(16.dp)) }
+        val items = list
+        if (items == null && error == null) Text("Looking…", style = Type.small, modifier = Modifier.padding(16.dp))
+        if (items != null && items.isEmpty()) Text("No Claude Code sessions on the server", style = Type.small, modifier = Modifier.padding(16.dp))
+        androidx.compose.foundation.lazy.LazyColumn {
+            items(items.orEmpty().size) { i ->
+                val s = items!![i]
+                Column(
+                    Modifier
+                        .fillMaxWidth()
+                        .background(Palette.surface)
+                        .clickable(enabled = !busy) {
+                            busy = true
+                            scope.launch {
+                                runCatching { c.store.importClaudeSession(s.file) }
+                                    .onSuccess { info -> chats.openInstead(info.id) }
+                                    .onFailure { error = it.message }
+                                busy = false
+                            }
+                        }
+                        .padding(horizontal = 16.dp, vertical = 12.dp),
+                ) {
+                    Text(s.title.ifBlank { s.sdkSessionId }, style = Type.body, maxLines = 2)
+                    Text("${me.jagajaga.persist.ui.ago(s.mtimeMs.toLong())} · ${s.cwd}", style = Type.tiny, maxLines = 1)
+                }
+                androidx.compose.material3.HorizontalDivider(color = Palette.border)
+            }
+        }
+    }
+}
+
+/** Pick a new folder for a chat; its next turn runs there, conversation intact. */
+@Composable
+private fun MoveChat(c: Container, sessionId: String, nav: NavHostController) {
+    val sessions by c.store.sessions.collectAsState()
+    val session = sessions.firstOrNull { it.id == sessionId }
+    val scope = rememberCoroutineScope()
+    var target by remember { mutableStateOf<String?>(null) }
+    var error by remember { mutableStateOf<String?>(null) }
+    Column(Modifier.fillMaxSize().background(Palette.page)) {
+        Row(verticalAlignment = Alignment.CenterVertically) {
+            IconButton(onClick = { nav.popBackStack() }) { Icon(Icons.AutoMirrored.Filled.ArrowBack, contentDescription = "Back") }
+            Column {
+                Text("Move chat to another folder", style = Type.title.copy(fontWeight = FontWeight.SemiBold))
+                Text("Now in ${session?.cwd ?: "…"}", style = Type.tiny)
+            }
+        }
+        error?.let { Text(it, style = Type.small.copy(color = Palette.error), modifier = Modifier.padding(horizontal = 16.dp)) }
+        FilesScreen(c.store, startPath = session?.cwd ?: homeGuess(c), pickFolder = { target = it })
+    }
+    target?.let { to ->
+        androidx.compose.material3.AlertDialog(
+            onDismissRequest = { target = null },
+            title = { Text("Move this chat?") },
+            text = { Text("The next message runs in $to, with the whole conversation so far.", style = Type.body) },
+            confirmButton = {
+                androidx.compose.material3.TextButton(onClick = {
+                    target = null
+                    scope.launch {
+                        runCatching { c.store.setSessionCwd(sessionId, to) }
+                            .onSuccess { nav.popBackStack() }
+                            .onFailure { error = it.message }
+                    }
+                }) { Text("Move") }
+            },
+            dismissButton = { androidx.compose.material3.TextButton(onClick = { target = null }) { Text("Cancel") } },
+        )
+    }
+}

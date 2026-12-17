@@ -1,10 +1,5 @@
 package me.jagajaga.persist.ui.viewer
 
-import android.graphics.Bitmap
-import android.graphics.BitmapFactory
-import android.media.MediaMetadataRetriever
-import android.util.Base64
-import android.util.LruCache
 import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
@@ -29,15 +24,12 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.ImageBitmap
-import androidx.compose.ui.graphics.asImageBitmap
 import androidx.compose.ui.layout.ContentScale
-import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalUriHandler
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
-import me.jagajaga.persist.container
 import me.jagajaga.persist.ui.Media
 import me.jagajaga.persist.ui.Palette
 import me.jagajaga.persist.ui.Type
@@ -45,9 +37,7 @@ import java.io.File
 
 /** Decoded thumbnails, so scrolling back past a picture doesn't fetch and decode it again. */
 private object Thumbs {
-    val cache = object : LruCache<String, ImageBitmap>(24 * 1024 * 1024) {
-        override fun sizeOf(key: String, value: ImageBitmap) = value.width * value.height * 4
-    }
+    val cache = me.jagajaga.persist.data.LruCache<String, ImageBitmap>(24 * 1024 * 1024) { _, value -> value.width * value.height * 4 }
 }
 
 /** A picture on the server, small, in the flow of the chat; tap for the full viewer. */
@@ -63,8 +53,7 @@ fun ServerImage(path: String, maxHeight: Dp = 240.dp, modifier: Modifier = Modif
  */
 @Composable
 fun MediaPreview(target: String, maxHeight: Dp = 240.dp, hideOnFailure: Boolean = true, modifier: Modifier = Modifier) {
-    val c = LocalContext.current.container
-    val context = LocalContext.current
+    val c = me.jagajaga.persist.platform.LocalContainer.current
     val uri = LocalUriHandler.current
     val gallery = LocalGallery.current
     val web = target.startsWith("http://") || target.startsWith("https://")
@@ -78,12 +67,12 @@ fun MediaPreview(target: String, maxHeight: Dp = 240.dp, hideOnFailure: Boolean 
         if (bitmap != null) return@LaunchedEffect
         runCatching {
             if (video) {
-                withContext(Dispatchers.IO) { videoFrame(url, if (ours) c.downloads.cookieHeader() else null) }
+                withContext(Dispatchers.IO) { c.platform.videoFrame(url, if (ours) c.downloads.cookieHeader() else null) }
             } else {
                 val name = target.substringBefore('?').substringAfterLast('/')
-                val file = File(context.cacheDir, "viewer/${target.hashCode().toUInt()}-$name")
+                val file = File(c.platform.cacheDir, "viewer/${target.hashCode().toUInt()}-$name")
                 val got = if (file.exists() && file.length() > 0) file else c.downloads.download(url, file, withLogin = ours)
-                withContext(Dispatchers.Default) { decodeThumb(got) }
+                withContext(Dispatchers.Default) { c.platform.decodeImage(got, thumbSide(900)) }
             }
         }.onSuccess { b ->
             if (b == null) failed = true else { Thumbs.cache.put(target, b); bitmap = b }
@@ -120,27 +109,15 @@ fun MediaPreview(target: String, maxHeight: Dp = 240.dp, hideOnFailure: Boolean 
     }
 }
 
-/** One frame near the start, read over HTTP with ranges: the video itself is not downloaded. */
-private fun videoFrame(url: String, cookie: String?): ImageBitmap? {
-    val retriever = MediaMetadataRetriever()
-    return try {
-        retriever.setDataSource(url, if (cookie != null) mapOf("Cookie" to cookie) else emptyMap())
-        val frame = retriever.getFrameAtTime(1_000_000, MediaMetadataRetriever.OPTION_CLOSEST_SYNC) ?: return null
-        val scale = minOf(1f, 900f / maxOf(frame.width, frame.height))
-        (if (scale < 1f) Bitmap.createScaledBitmap(frame, (frame.width * scale).toInt(), (frame.height * scale).toInt(), true) else frame).asImageBitmap()
-    } finally {
-        runCatching { retriever.release() }
-    }
-}
-
 /** A picture not yet sent, from its bytes on the phone. */
 @Composable
 fun LocalImage(image: me.jagajaga.persist.data.OutgoingImage, size: Dp, modifier: Modifier = Modifier) {
+    val platform = me.jagajaga.persist.platform.LocalContainer.current.platform
     val bitmap = remember(image.uploadId) {
         runCatching {
-            image.localPath?.let { decodeThumb(File(it), target = 200) } ?: run {
-                val bytes = Base64.decode(image.base64, Base64.DEFAULT)
-                BitmapFactory.decodeByteArray(bytes, 0, bytes.size, BitmapFactory.Options().apply { inSampleSize = 4 })?.asImageBitmap()
+            image.localPath?.let { platform.decodeImage(File(it), thumbSide(200)) } ?: run {
+                val bytes = java.util.Base64.getMimeDecoder().decode(image.base64)
+                platform.decodeImage(bytes, sample = 4)
             }
         }.getOrNull()
     }
@@ -149,16 +126,12 @@ fun LocalImage(image: me.jagajaga.persist.data.OutgoingImage, size: Dp, modifier
     }
 }
 
-/** Sampled down to about thumbnail size before decoding, so a 12 MP photo costs little. */
-private fun decodeThumb(file: File, target: Int = 900): ImageBitmap? {
-    val bounds = BitmapFactory.Options().apply { inJustDecodeBounds = true }
-    BitmapFactory.decodeFile(file.path, bounds)
-    if (bounds.outWidth <= 0) return null
-    var sample = 1
-    while (bounds.outWidth / (sample * 2) >= target || bounds.outHeight / (sample * 2) >= target) sample *= 2
-    val bitmap: Bitmap = BitmapFactory.decodeFile(file.path, BitmapFactory.Options().apply { inSampleSize = sample }) ?: return null
-    return bitmap.asImageBitmap()
-}
+/**
+ * Sampled down to about thumbnail size before decoding, so a 12 MP photo
+ * costs little: halved while half would still be at least [target] across,
+ * which is halved until no side reaches twice [target].
+ */
+private fun thumbSide(target: Int) = target * 2 - 1
 
 /** The pictures and videos of the chat on screen, for the viewer to swipe through. */
 val LocalGallery = androidx.compose.runtime.staticCompositionLocalOf { emptyList<String>() }

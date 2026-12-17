@@ -13,7 +13,7 @@ import java.io.File
  * finds first. Add a role to [Scheme] instead.
  */
 class ThemeGuardTest {
-    private val sources = File("src/main/java").walkTopDown().filter { it.extension == "kt" }.toList()
+    private val sources = me.jagajaga.persist.SourceTree.kotlin
 
     /** A fixed colour by any of the ways Kotlin on Android can write one. */
     private val fixedColour = Regex(
@@ -56,10 +56,10 @@ class ThemeGuardTest {
     @Test
     fun `the launch window is each theme's page colour`() {
         fun windowColour(file: String, item: String): String =
-            Regex("""name="android:$item">#([0-9A-Fa-f]{8})<""").find(File(file).readText())!!.groupValues[1].uppercase()
+            Regex("""name="android:$item">#([0-9A-Fa-f]{8})<""").find(me.jagajaga.persist.SourceTree.android(file).readText())!!.groupValues[1].uppercase()
         fun argb(c: androidx.compose.ui.graphics.Color) = "%08X".format(c.toArgb())
-        assertEquals(argb(Schemes.Light.page), windowColour("src/main/res/values/themes.xml", "statusBarColor"))
-        assertEquals(argb(Schemes.VsDark.page), windowColour("src/main/res/values-night-v31/themes.xml", "statusBarColor"))
-        assertEquals(argb(Schemes.VsDark.page), windowColour("src/main/res/values-night-v31/themes.xml", "windowSplashScreenBackground"))
+        assertEquals(argb(Schemes.Light.page), windowColour("res/values/themes.xml", "statusBarColor"))
+        assertEquals(argb(Schemes.VsDark.page), windowColour("res/values-night-v31/themes.xml", "statusBarColor"))
+        assertEquals(argb(Schemes.VsDark.page), windowColour("res/values-night-v31/themes.xml", "windowSplashScreenBackground"))
     }
 }

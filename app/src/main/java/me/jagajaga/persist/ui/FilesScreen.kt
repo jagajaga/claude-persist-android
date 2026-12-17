@@ -1,9 +1,6 @@
 package me.jagajaga.persist.ui
 
-import me.jagajaga.persist.container
 
-import android.graphics.BitmapFactory
-import android.util.Base64
 import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
@@ -44,7 +41,6 @@ import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.graphics.asImageBitmap
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
@@ -75,8 +71,7 @@ fun FilesScreen(store: Store, startPath: String, pickFolder: ((String) -> Unit)?
 
     var reload by remember { mutableStateOf(0) }
     var naming by remember { mutableStateOf(false) }
-    val context = androidx.compose.ui.platform.LocalContext.current
-    val c = context.container
+    val c = me.jagajaga.persist.platform.LocalContainer.current
     val scope = androidx.compose.runtime.rememberCoroutineScope()
 
     LaunchedEffect(path, reload) {
@@ -89,7 +84,7 @@ fun FilesScreen(store: Store, startPath: String, pickFolder: ((String) -> Unit)?
     val file = viewing
     if (file != null) {
         // Images, video, PDFs and the rest open in the same viewer as a link in a chat.
-        me.jagajaga.persist.ui.viewer.ViewerScreen(androidx.compose.ui.platform.LocalContext.current.container, path.trimEnd('/') + "/" + file.name) { viewing = null }
+        me.jagajaga.persist.ui.viewer.ViewerScreen(c, path.trimEnd('/') + "/" + file.name) { viewing = null }
         return
     }
 
@@ -181,8 +176,8 @@ fun FilesScreen(store: Store, startPath: String, pickFolder: ((String) -> Unit)?
                         // To the phone's Downloads, by Android's download manager.
                         IconButton(onClick = {
                             val full = path.trimEnd('/') + "/" + entry.name
-                            runCatching { me.jagajaga.persist.net.SystemDownload.start(context, c.settings.fileUrl(full), c.downloads.cookieHeader(), entry.name) }
-                                .onSuccess { android.widget.Toast.makeText(context, "Downloading ${entry.name}", android.widget.Toast.LENGTH_SHORT).show() }
+                            runCatching { c.platform.download(c.settings.fileUrl(full), c.downloads.cookieHeader(), entry.name) }
+                                .onSuccess { c.platform.toast("Downloading ${entry.name}") }
                                 .onFailure { error = "Couldn't download: ${it.message}" }
                         }) { Icon(Icons.Filled.Download, contentDescription = "Download ${entry.name}", tint = Palette.muted) }
                     }
@@ -221,12 +216,13 @@ fun TextFileViewer(store: Store, filePath: String, onClose: () -> Unit) {
         error?.let { Text(it, style = Type.small.copy(color = Palette.error), modifier = Modifier.padding(14.dp)) }
         val last = pages.lastOrNull()
         if (isImage && last != null) {
+            val platform = me.jagajaga.persist.platform.LocalContainer.current.platform
             // An image is shown once it has all arrived.
             if (last.eof) {
-                val all = pages.flatMap { Base64.decode(it.data, Base64.DEFAULT).toList() }.toByteArray()
-                val bitmap = remember(all.size) { BitmapFactory.decodeByteArray(all, 0, all.size) }
+                val all = pages.flatMap { java.util.Base64.getMimeDecoder().decode(it.data).toList() }.toByteArray()
+                val bitmap = remember(all.size) { platform.decodeImage(all) }
                 if (bitmap != null) {
-                    Image(bitmap.asImageBitmap(), contentDescription = null, contentScale = ContentScale.Fit, modifier = Modifier.fillMaxWidth())
+                    Image(bitmap, contentDescription = null, contentScale = ContentScale.Fit, modifier = Modifier.fillMaxWidth())
                 }
             } else {
                 LaunchedEffect(pages.size) { loadNext() }

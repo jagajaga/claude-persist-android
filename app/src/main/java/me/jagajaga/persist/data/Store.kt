@@ -500,7 +500,7 @@ class Store(
             if (!local.exists()) {
                 // Its copy is gone (storage cleared) and there are no inline bytes: send the rest.
                 if (image.base64.isEmpty()) continue
-                local.writeBytes(android.util.Base64.decode(image.base64, android.util.Base64.DEFAULT))
+                local.writeBytes(java.util.Base64.getMimeDecoder().decode(image.base64))
             }
             val path = uploadFile(message.sessionId, OutgoingFile(image.name, local.path, local.length(), image.uploadId))
             outbox.imageUploaded(message.clientMessageId, image.uploadId, path)
@@ -574,7 +574,7 @@ class Store(
                         "uploadId" to JsonPrimitive(file.uploadId),
                         "name" to JsonPrimitive(file.name),
                         "offset" to JsonPrimitive(offset),
-                        "data" to JsonPrimitive(android.util.Base64.encodeToString(bytes, android.util.Base64.NO_WRAP)),
+                        "data" to JsonPrimitive(java.util.Base64.getEncoder().encodeToString(bytes)),
                         "done" to JsonPrimitive(done),
                     ),
                     timeoutMs = 60_000,

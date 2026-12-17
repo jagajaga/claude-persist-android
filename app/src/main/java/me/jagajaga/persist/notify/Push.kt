@@ -58,9 +58,9 @@ class PushService : FirebaseMessagingService() {
         val d = message.data
         val sessionId = d["sessionId"] ?: return
         when (d["kind"]) {
-            "resolved" -> Notifications.answered(this, sessionId, d["requestId"])
-            "attention" -> Notifications.post(this, sessionId, NotifyRules.Notice(NotifyRules.ATTENTION, d["title"].orEmpty(), d["text"].orEmpty()), d["requestId"])
-            "done" -> Notifications.post(this, sessionId, NotifyRules.Notice(NotifyRules.DONE, d["title"].orEmpty(), d["text"].orEmpty()))
+            "resolved" -> Notices.answered(container, sessionId, d["requestId"])
+            "attention" -> Notices.post(container, sessionId, NotifyRules.Notice(NotifyRules.ATTENTION, d["title"].orEmpty(), d["text"].orEmpty()), d["requestId"])
+            "done" -> Notices.post(container, sessionId, NotifyRules.Notice(NotifyRules.DONE, d["title"].orEmpty(), d["text"].orEmpty()))
         }
     }
 }

@@ -1,6 +1,6 @@
 package me.jagajaga.persist.ui.chat
 
-import androidx.activity.compose.BackHandler
+import me.jagajaga.persist.platform.BackHandler
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement

@@ -55,7 +55,7 @@ class NotifyService : Service() {
         c.store.wantFeed(true)
         c.startGateway()
         scope.launch {
-            c.store.incoming.collect { (sessionId, event) -> Notifications.maybePost(this@NotifyService, sessionId, event) }
+            c.store.incoming.collect { (sessionId, event) -> Notices.maybePost(c, sessionId, event) }
         }
     }
 
@@ -117,51 +117,6 @@ object Notifications {
         )
     }
 
-    private val pending = PendingRequests()
-
-    private fun idFor(sessionId: String, channel: String) = (sessionId + channel).hashCode()
-
-    /** A chat was opened: whatever it notified about has been seen. */
-    fun clearChat(context: Context, sessionId: String) {
-        pending.forget(sessionId)
-        val nm = NotificationManagerCompat.from(context)
-        nm.cancel(idFor(sessionId, NotifyRules.ATTENTION))
-        nm.cancel(idFor(sessionId, NotifyRules.DONE))
-    }
-
-    /** Its task board was opened: its decisions have been seen, but not what waits in the chat itself. */
-    fun boardSeen(context: Context, sessionId: String) {
-        if (pending.boardSeen(sessionId)) NotificationManagerCompat.from(context).cancel(idFor(sessionId, NotifyRules.ATTENTION))
-    }
-
-    /** A chat's replies were read on its board. */
-    fun repliesSeen(context: Context, sessionId: String) {
-        NotificationManagerCompat.from(context).cancel(idFor(sessionId, NotifyRules.DONE))
-    }
-
-    /** Post it, unless you are looking at that very chat right now. */
-    fun maybePost(context: Context, sessionId: String, event: kotlinx.serialization.json.JsonObject) {
-        val c = context.container
-        // Track what is waiting, so an answer -- here, in the editor, anywhere --
-        // takes the "needs you" notification down once nothing in the chat waits.
-        val inner = event["event"] as? kotlinx.serialization.json.JsonObject
-        val type = (inner?.get("type") as? kotlinx.serialization.json.JsonPrimitive)?.content
-        val requestId = (inner?.get("requestId") as? kotlinx.serialization.json.JsonPrimitive)?.content
-        if (requestId != null && (type == "permission_request" || type == "question_request")) pending.asked(sessionId, requestId)
-        if (requestId != null && type == "permission_resolved") {
-            answered(context, sessionId, requestId)
-            return
-        }
-        val session = c.store.sessions.value.firstOrNull { it.id == sessionId }
-        val notice = NotifyRules.notice(session?.title ?: "", event, session?.engine) ?: return
-        post(context, sessionId, notice)
-    }
-
-    /** A request was answered, anywhere: down with "needs you" once nothing in the chat waits. */
-    fun answered(context: Context, sessionId: String, requestId: String?) {
-        if (requestId == null || pending.answered(sessionId, requestId)) NotificationManagerCompat.from(context).cancel(idFor(sessionId, NotifyRules.ATTENTION))
-    }
-
     /**
      * Run the background connection only when it is the way notifications
      * arrive: switched on, and the server not sending them through Google.
@@ -170,23 +125,14 @@ object Notifications {
         val s = context.container.settings
         if (s.notify && !s.pushActive) NotifyService.start(context) else NotifyService.stop(context)
     }
+}
 
-    /**
-     * Show it -- from the background connection or from Google alike --
-     * unless you are looking at that very chat, or switched that kind off.
-     */
-    fun post(context: Context, sessionId: String, notice: NotifyRules.Notice, requestId: String? = null) {
-        val c = context.container
-        if (requestId != null && notice.channel == NotifyRules.ATTENTION) pending.asked(sessionId, requestId)
-        val fromBoard = PendingRequests.isBoard(requestId)
-        // The board shows its decisions and the replies. A request in the chat is not on the board, so there it still notifies.
-        val onBoard = fromBoard || notice.channel == NotifyRules.DONE
-        if (AppVisibility.visible && (c.store.isOpen(sessionId) || (onBoard && c.store.boards.isShown(sessionId)))) return
-        // Each kind has its own switch in Settings.
-        val wanted = if (notice.channel == NotifyRules.ATTENTION) c.settings.notifyNeedsMe else c.settings.notifyDone
-        if (!wanted) return
-        if (!NotificationManagerCompat.from(context).areNotificationsEnabled()) return
-        channels(context)
+/** Android's notifications, with a channel for each kind. */
+class AndroidNotices(private val context: Context) : NoticeDisplay {
+    override val enabled: Boolean get() = NotificationManagerCompat.from(context).areNotificationsEnabled()
+
+    override fun show(id: Int, sessionId: String, notice: NotifyRules.Notice, tasks: Boolean) {
+        Notifications.channels(context)
         val n: Notification = NotificationCompat.Builder(context, notice.channel)
             .setSmallIcon(R.drawable.ic_notify)
             .setContentTitle(notice.title)
@@ -195,16 +141,10 @@ object Notifications {
             .setAutoCancel(true)
             .setPriority(if (notice.channel == NotifyRules.ATTENTION) NotificationCompat.PRIORITY_HIGH else NotificationCompat.PRIORITY_DEFAULT)
             .setCategory(if (notice.channel == NotifyRules.ATTENTION) NotificationCompat.CATEGORY_MESSAGE else NotificationCompat.CATEGORY_STATUS)
-            .setContentIntent(openApp(context, sessionId, tasks = fromBoard))
+            .setContentIntent(Notifications.openApp(context, sessionId, tasks = tasks))
             .build()
-        // One per chat and kind: a newer one replaces the last rather than piling up.
-        val id = idFor(sessionId, notice.channel)
-        runCatching { NotificationManagerCompat.from(context).notify(id, n) }
+        NotificationManagerCompat.from(context).notify(id, n)
     }
-}
 
-/** Whether the app is on screen; set by the activity. */
-object AppVisibility {
-    @Volatile
-    var visible = false
+    override fun cancel(id: Int) = NotificationManagerCompat.from(context).cancel(id)
 }

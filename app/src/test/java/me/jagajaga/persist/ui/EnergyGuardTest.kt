@@ -12,7 +12,7 @@ import java.io.File
  * something runs steps through [Pulse] instead.
  */
 class EnergyGuardTest {
-    private val sources = File("src/main/java").walkTopDown().filter { it.extension == "kt" }.toList()
+    private val sources = me.jagajaga.persist.SourceTree.kotlin
 
     @Test
     fun `no endless smooth animation anywhere in the app`() {

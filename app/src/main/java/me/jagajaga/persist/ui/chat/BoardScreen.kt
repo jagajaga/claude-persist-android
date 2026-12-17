@@ -51,7 +51,6 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.vector.ImageVector
-import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
@@ -158,7 +157,7 @@ fun BoardScreen(
     }
     // A server that does not say what is running leaves the chat list's word for it.
     val working = talk.activity?.working ?: (sessions.firstOrNull { it.id == sessionId }?.working == true)
-    val context = LocalContext.current.applicationContext
+    val c = me.jagajaga.persist.platform.LocalContainer.current
 
     // Where "since you looked" starts: fixed while you read, and moved on each
     // time you leave, whether to the chat, another tab or another app.
@@ -166,7 +165,7 @@ fun BoardScreen(
     LifecycleStartEffect(sessionId) {
         val look = store.boards.opened(sessionId)
         store.markViewed(sessionId)
-        me.jagajaga.persist.notify.Notifications.boardSeen(context, sessionId)
+        me.jagajaga.persist.notify.Notices.boardSeen(c, sessionId)
         since = store.boards.board(sessionId).value?.let { store.boards.lookedAt(sessionId, it) }
         onStopOrDispose {
             store.boards.left(look)
