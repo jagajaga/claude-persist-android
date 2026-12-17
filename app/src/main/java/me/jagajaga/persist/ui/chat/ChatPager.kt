@@ -24,9 +24,20 @@ import me.jagajaga.persist.ui.list.Tabs
  * Your open chats as tabs, a swipe apart. Opening a chat adds its tab; the
  * ✕ on a tab, or the one at top right for the tab in view, closes it. Closing
  * the last returns to the list.
+ *
+ * [beside] is for a chat shown next to the list: it has no back arrow.
+ * [onShown] hears which chat is in view, by a swipe or a closed tab too.
  */
 @Composable
-fun ChatPager(store: Store, startId: String, onBack: () -> Unit, onMove: (String) -> Unit, banner: @Composable () -> Unit) {
+fun ChatPager(
+    store: Store,
+    startId: String,
+    onBack: () -> Unit,
+    onMove: (String) -> Unit,
+    beside: Boolean = false,
+    onShown: (String) -> Unit = {},
+    banner: @Composable () -> Unit,
+) {
     val sessions by store.sessions.collectAsState()
     val saved by store.tabs.collectAsState()
     // Saveable, not remember: leaving this screen (to open an image, a link)
@@ -58,6 +69,8 @@ fun ChatPager(store: Store, startId: String, onBack: () -> Unit, onMove: (String
         store.setTabs(left)
         if (next == null) onBack() else current = next
     }
+
+    LaunchedEffect(current) { onShown(current) }
 
     val tasksView by store.boards.tasksView.collectAsState()
     // What "Ask about this" puts in the composer, until it has.
@@ -97,7 +110,7 @@ fun ChatPager(store: Store, startId: String, onBack: () -> Unit, onMove: (String
         },
         ask = ask,
         onAsked = { ask = null },
-        onBack = onBack,
+        onBack = if (beside) null else onBack,
         strip = ids.mapNotNull { id -> sessions.firstOrNull { it.id == id } },
         onSelect = { id -> ids.indexOf(id).takeIf { it >= 0 }?.let { scope.launch { pager.animateScrollToPage(it) } } },
         onCloseTab = ::close,

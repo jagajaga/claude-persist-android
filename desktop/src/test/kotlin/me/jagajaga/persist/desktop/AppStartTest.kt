@@ -4,7 +4,9 @@ import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.size
 import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.test.assertCountEquals
 import androidx.compose.ui.test.junit4.createComposeRule
+import androidx.compose.ui.test.onAllNodesWithContentDescription
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.LifecycleOwner
@@ -69,6 +71,7 @@ class AppStartTest {
         app.container.pendingOpen.value = "chat-1"
         show(app, 600)
         assertNull("the chat was opened and the request cleared", app.container.pendingOpen.value)
+        rule.onAllNodesWithContentDescription("Back").assertCountEquals(1)
     }
 
     @Test
@@ -77,5 +80,8 @@ class AppStartTest {
         app.container.pendingOpen.value = "chat-1"
         show(app, 1200)
         assertNull("the chat was opened and the request cleared", app.container.pendingOpen.value)
+        // The list is right there, so the chat has no arrow back to it.
+        rule.onAllNodesWithContentDescription("Back").assertCountEquals(0)
+        rule.onAllNodesWithContentDescription("Close tab").assertCountEquals(1)
     }
 }

@@ -112,7 +112,8 @@ import me.jagajaga.persist.ui.markdown.MarkdownText
 fun ChatFrame(
     store: Store,
     sessionId: String,
-    onBack: () -> Unit,
+    /** Back to the list; null when the list is already beside the chat, and there is no arrow. */
+    onBack: (() -> Unit)?,
     /** The chats along the top, in swipe order; this one among them. */
     strip: List<SessionInfo>,
     /** Showing this chat's tasks rather than the chat. */
@@ -441,13 +442,15 @@ private fun ChatStrip(strip: List<SessionInfo>, current: String, onSelect: (Stri
 }
 
 @Composable
-private fun TopBar(session: SessionInfo?, tasks: Boolean, decisions: Int, onView: (Boolean) -> Unit, onBack: () -> Unit, onStop: () -> Unit, onClose: () -> Unit, onMove: () -> Unit) {
+private fun TopBar(session: SessionInfo?, tasks: Boolean, decisions: Int, onView: (Boolean) -> Unit, onBack: (() -> Unit)?, onStop: () -> Unit, onClose: () -> Unit, onMove: () -> Unit) {
     Row(
         Modifier.fillMaxWidth().background(Palette.surface).padding(end = 8.dp),
         verticalAlignment = Alignment.CenterVertically,
     ) {
-        IconButton(onClick = onBack) { Icon(Icons.AutoMirrored.Filled.ArrowBack, contentDescription = "Back") }
-        Column(Modifier.weight(1f)) {
+        if (onBack != null) {
+            IconButton(onClick = onBack) { Icon(Icons.AutoMirrored.Filled.ArrowBack, contentDescription = "Back") }
+        }
+        Column(if (onBack != null) Modifier.weight(1f) else Modifier.weight(1f).padding(start = 14.dp)) {
             Row(verticalAlignment = Alignment.CenterVertically) {
                 Text(session?.title ?: "", style = Type.title.copy(fontWeight = FontWeight.Medium), maxLines = 1, overflow = TextOverflow.Ellipsis, modifier = Modifier.weight(1f, fill = false))
                 session?.let { Engines.tag(it) }?.let { androidx.compose.foundation.layout.Spacer(Modifier.width(6.dp)); me.jagajaga.persist.ui.Badge(it, Palette.accent) }

@@ -90,12 +90,22 @@ import me.jagajaga.persist.ui.viewer.uriEncode
 private class ChatNav(val nav: NavHostController) {
     var wide by mutableStateOf(false)
 
-    /** The chat beside the list, in two panes. */
+    /** The chat in view beside the list, in two panes; a swipe between tabs moves it. */
     var selected by mutableStateOf<String?>(null)
+
+    /** Counts chats opened beside the list: each is a new pager, a swipe is not. */
+    var opened by androidx.compose.runtime.mutableIntStateOf(0)
+        private set
+
+    fun openBeside(id: String) {
+        if (id == selected) return
+        selected = id
+        opened++
+    }
 
     fun open(id: String) {
         if (wide) {
-            selected = id
+            openBeside(id)
             if (nav.currentDestination?.route != "main") nav.popBackStack("main", inclusive = false)
         } else {
             nav.navigate("chat/$id")
@@ -212,7 +222,7 @@ private fun App(c: Container, onNothingToClose: () -> Unit) {
                 val id = nav.currentBackStackEntry?.arguments?.getString("id")
                 if (id != null) {
                     nav.popBackStack("main", inclusive = false)
-                    chats.selected = id
+                    chats.openBeside(id)
                 }
             } else if (!wide && route == "main") {
                 chats.selected?.let { id ->
@@ -279,9 +289,18 @@ private fun MainPanes(c: Container, nav: NavHostController, chats: ChatNav, bann
                 androidx.compose.material3.VerticalDivider(color = Palette.border)
                 Box(Modifier.weight(1f).fillMaxHeight()) {
                     if (selected != null) {
-                        // Keyed: another chat is a new pager, opening at that chat.
-                        androidx.compose.runtime.key(selected) {
-                            ChatPager(c.store, selected, onBack = { chats.selected = null }, onMove = { sid -> nav.navigate("move/$sid") }, banner = {})
+                        // Keyed: a chat opened from the list is a new pager, starting at that chat.
+                        androidx.compose.runtime.key(chats.opened) {
+                            val start = remember { selected }
+                            ChatPager(
+                                c.store,
+                                start,
+                                onBack = { chats.selected = null },
+                                onMove = { sid -> nav.navigate("move/$sid") },
+                                beside = true,
+                                onShown = { if (chats.selected != null) chats.selected = it },
+                                banner = {},
+                            )
                         }
                     } else {
                         NoChatOpen()
