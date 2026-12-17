@@ -32,6 +32,8 @@ dependencies {
     testImplementation("com.squareup.okhttp3:mockwebserver:4.12.0")
     testImplementation("org.jetbrains.kotlinx:kotlinx-coroutines-test:1.9.0")
     testImplementation(compose.desktop.uiTestJUnit4)
+    testImplementation("org.jetbrains.androidx.lifecycle:lifecycle-runtime-compose:2.8.4")
+    testImplementation("org.jetbrains.androidx.lifecycle:lifecycle-viewmodel-compose:2.8.4")
 }
 
 // The version a Mac shows in Finder and About; macOS wants it to start at 1 or more.

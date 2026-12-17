@@ -76,7 +76,9 @@ fun ChatListScreen(
                 modifier = Modifier.align(Alignment.Center),
             )
         }
-        LazyColumn(Modifier.fillMaxSize()) {
+        // Room under the last row for the new-chat button, so scrolling to
+        // the end shows the last chat's date and menu instead of the button.
+        LazyColumn(Modifier.fillMaxSize(), contentPadding = androidx.compose.foundation.layout.PaddingValues(bottom = 88.dp)) {
             item(key = "grouping") {
                 Row(
                     Modifier.fillMaxWidth().padding(horizontal = 12.dp, vertical = 8.dp),

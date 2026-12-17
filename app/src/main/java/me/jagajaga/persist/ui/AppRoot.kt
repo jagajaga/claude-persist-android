@@ -9,6 +9,7 @@ import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.statusBarsPadding
 import androidx.compose.material.icons.Icons
@@ -134,11 +135,15 @@ private fun App(c: Container, onNothingToClose: () -> Unit) {
     val state by c.gateway.state.collectAsState()
     val outgoing by c.store.outgoing.collectAsState()
     val route = nav.currentBackStackEntryAsState().value?.destination?.route
+    // The NavHost sits inside BoxWithConstraints, which composes it during
+    // layout: effects here run before it has set its graph, and navigating
+    // then throws. Nothing navigates until there is a destination.
+    val ready = route != null
 
     // A tapped notification: straight to its chat.
     val pending by c.pendingOpen.collectAsState()
-    LaunchedEffect(pending) {
-        pending?.let { id ->
+    LaunchedEffect(pending, ready) {
+        if (ready) pending?.let { id ->
             // Over whatever is open, a chat included: back to the list, then
             // that chat. "Single top" kept a chat already on screen there,
             // so a notification for another chat opened the wrong one.
@@ -150,7 +155,7 @@ private fun App(c: Container, onNothingToClose: () -> Unit) {
     // The menu bar and its shortcuts, on a desktop.
     LaunchedEffect(nav) {
         c.commands.collect { command ->
-            val at = nav.currentDestination?.route
+            val at = nav.currentDestination?.route ?: return@collect
             when (command) {
                 AppCommand.NewChat -> if (at != "new") nav.navigate("new")
                 AppCommand.Settings -> if (at != "settings") nav.navigate("settings")
@@ -166,8 +171,8 @@ private fun App(c: Container, onNothingToClose: () -> Unit) {
     }
 
     // An expired Authelia session takes you to its login, once, by itself.
-    LaunchedEffect(state) {
-        if (state is ConnectionState.NeedsLogin && route != "login") nav.navigate("login")
+    LaunchedEffect(state, ready) {
+        if (ready && state is ConnectionState.NeedsLogin && route != "login") nav.navigate("login")
     }
 
     val sending by c.store.sendStatus.collectAsState()
@@ -469,8 +474,13 @@ private fun NewChat(c: Container, nav: NavHostController) {
 
 @Composable
 private fun SettingsScreen(c: Container, nav: NavHostController) {
-    Column(
-        Modifier.fillMaxSize().background(Palette.page).verticalScroll(androidx.compose.foundation.rememberScrollState()).padding(16.dp),
+    // Capped so the fields don't stretch across a wide desktop window; a
+    // phone is narrower than the cap, so nothing changes there.
+    Box(
+        Modifier.fillMaxSize().background(Palette.page).verticalScroll(androidx.compose.foundation.rememberScrollState()),
+        contentAlignment = Alignment.TopCenter,
+    ) { Column(
+        Modifier.widthIn(max = Layout.SETTINGS_MAX_WIDTH).fillMaxWidth().padding(16.dp),
         verticalArrangement = Arrangement.spacedBy(12.dp),
     ) {
         Row(verticalAlignment = Alignment.CenterVertically) {
@@ -491,7 +501,7 @@ private fun SettingsScreen(c: Container, nav: NavHostController) {
             c.platform.logOut()
             c.gateway.reconnectNow()
         }) { Text("Log out") }
-    }
+    } }
 }
 
 /**

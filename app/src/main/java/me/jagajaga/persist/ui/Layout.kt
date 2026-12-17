@@ -19,5 +19,8 @@ object Layout {
     /** From this window width on, two panes. */
     val TWO_PANE_FROM: Dp = LIST_WIDTH + CHAT_MIN_WIDTH
 
+    /** Forms like Settings stop growing here on a wide window. */
+    val SETTINGS_MAX_WIDTH: Dp = 640.dp
+
     fun twoPane(width: Dp, platformAllows: Boolean): Boolean = platformAllows && width >= TWO_PANE_FROM
 }

@@ -1,0 +1,81 @@
+package me.jagajaga.persist.desktop
+
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.size
+import androidx.compose.runtime.CompositionLocalProvider
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.test.junit4.createComposeRule
+import androidx.compose.ui.unit.dp
+import androidx.lifecycle.Lifecycle
+import androidx.lifecycle.LifecycleOwner
+import androidx.lifecycle.LifecycleRegistry
+import androidx.lifecycle.ViewModelStore
+import androidx.lifecycle.ViewModelStoreOwner
+import androidx.lifecycle.compose.LocalLifecycleOwner
+import androidx.lifecycle.viewmodel.compose.LocalViewModelStoreOwner
+import me.jagajaga.persist.platform.LocalContainer
+import me.jagajaga.persist.ui.PersistTheme
+import me.jagajaga.persist.ui.Root
+import org.junit.Assert.assertNull
+import org.junit.Rule
+import org.junit.Test
+import org.junit.rules.TemporaryFolder
+
+/**
+ * The app's first frame, with work already waiting for it. The screens sit
+ * inside BoxWithConstraints, which composes them during layout, after the
+ * effects around it have run: anything navigating then, before the graph is
+ * set, throws and takes the whole window down.
+ */
+class AppStartTest {
+    @get:Rule val rule = createComposeRule()
+    @get:Rule val tmp = TemporaryFolder()
+
+    private fun app(): DesktopApp {
+        val app = DesktopApp(DesktopPaths(home = tmp.root, os = "Linux", env = emptyMap()))
+        // Nothing listens here, so the app shows its screens with no connection.
+        app.settings.server = "http://127.0.0.1:9"
+        return app
+    }
+
+    /** What a real window provides and the test's bare scene does not. */
+    private val owner = object : LifecycleOwner, ViewModelStoreOwner {
+        override val lifecycle = LifecycleRegistry.createUnsafe(this).apply { currentState = Lifecycle.State.RESUMED }
+        override val viewModelStore = ViewModelStore()
+    }
+
+    /** Show the app and let a second of frames pass; spinners never go idle, so the clock is driven by hand. */
+    private fun show(app: DesktopApp, width: Int) {
+        rule.mainClock.autoAdvance = false
+        compose(app, width)
+        rule.mainClock.advanceTimeBy(1_000)
+    }
+
+    private fun compose(app: DesktopApp, width: Int) = rule.setContent {
+        PersistTheme {
+            CompositionLocalProvider(
+                LocalContainer provides app.container,
+                LocalLifecycleOwner provides owner,
+                LocalViewModelStoreOwner provides owner,
+            ) {
+                Box(Modifier.size(width.dp, 700.dp)) { Root(app.container) }
+            }
+        }
+    }
+
+    @Test
+    fun `a chat asked for before the first frame opens on a narrow window`() {
+        val app = app()
+        app.container.pendingOpen.value = "chat-1"
+        show(app, 600)
+        assertNull("the chat was opened and the request cleared", app.container.pendingOpen.value)
+    }
+
+    @Test
+    fun `a chat asked for before the first frame opens on a wide window`() {
+        val app = app()
+        app.container.pendingOpen.value = "chat-1"
+        show(app, 1200)
+        assertNull("the chat was opened and the request cleared", app.container.pendingOpen.value)
+    }
+}
