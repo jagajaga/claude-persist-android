@@ -134,7 +134,8 @@ class SignIn(
         var url = start
         repeat(MAX_HOPS) {
             val response = try {
-                http.newCall(Request.Builder().url(url).get().build()).execute()
+                // Authelia sends only something that takes a page to its portal; anything else gets a bare 401.
+                http.newCall(Request.Builder().url(url).header("Accept", "text/html,*/*;q=0.8").get().build()).execute()
             } catch (e: IOException) {
                 return Step.Failed("Couldn't reach ${url.host}: ${e.message}")
             }

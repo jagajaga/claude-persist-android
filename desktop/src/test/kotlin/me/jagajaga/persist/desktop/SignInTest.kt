@@ -38,6 +38,8 @@ class SignInTest {
                 return when {
                     path.startsWith("/code") ->
                         if (session && level >= needed) MockResponse().setBody("<html>code-server</html>")
+                        // As the real one does: only a request that takes a page is sent to the portal.
+                        else if ("text/html" !in request.getHeader("Accept").orEmpty()) MockResponse().setResponseCode(401)
                         else MockResponse().setResponseCode(302).setHeader("Location", "/authelia/?rd=" + base() + "/")
                     path.startsWith("/authelia/api/firstfactor") -> {
                         val body = request.body.readUtf8()
