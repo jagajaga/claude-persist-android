@@ -26,6 +26,8 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.Close
+import androidx.compose.material.icons.filled.KeyboardArrowDown
+import androidx.compose.material.icons.filled.KeyboardArrowRight
 import androidx.compose.material.icons.filled.MoreVert
 import androidx.compose.material.icons.filled.Refresh
 import androidx.compose.material3.Button
@@ -84,6 +86,8 @@ data class McpSheetState(
     val pasted: String = "",
     val pasteError: String? = null,
     val finishing: Boolean = false,
+    /** The unsigned claude.ai connectors are shown; folded again each time the sheet opens. */
+    val foldOpen: Boolean = false,
 )
 
 /** What a row's buttons and the paste step ask for. */
@@ -98,6 +102,7 @@ interface McpActions {
     fun finishSignIn()
     fun openPageAgain()
     fun cancelSignIn()
+    fun toggleFold()
 }
 
 /**
@@ -197,6 +202,7 @@ fun McpSheet(store: Store, sessionId: String, onDismiss: () -> Unit) {
         }
         override fun openPageAgain() { state.signIn?.let { openInBrowser(it.authUrl) } }
         override fun cancelSignIn() { state = state.copy(signIn = null, pasted = "", pasteError = null, finishing = false) }
+        override fun toggleFold() { state = state.copy(foldOpen = !state.foldOpen) }
     }
 
     ModalBottomSheet(
@@ -276,6 +282,72 @@ private fun ColumnScope.ServerList(state: McpSheetState, actions: McpActions) {
                 rows.forEachIndexed { i, row ->
                     if (i > 0) HorizontalDivider(color = Palette.hairline, modifier = Modifier.padding(start = 40.dp))
                     ServerRow(row, state.busy[row.name], state.rowErrors[row.name], actions)
+                }
+            }
+            val unsigned = Mcp.unsignedConnectors(panel.servers)
+            if (unsigned.isNotEmpty()) UnsignedConnectors(unsigned, state, actions)
+        }
+    }
+}
+
+/** The unsigned claude.ai connectors: one heading at the end that opens to a line each, with only Disable. */
+@Composable
+private fun UnsignedConnectors(rows: List<McpServerRow>, state: McpSheetState, actions: McpActions) {
+    val open = state.foldOpen
+    Row(
+        Modifier
+            .fillMaxWidth()
+            .padding(top = 10.dp)
+            .clickable(onClickLabel = if (open) "Fold" else "Show", onClick = actions::toggleFold)
+            .padding(start = 14.dp, end = 20.dp, top = 8.dp, bottom = 8.dp),
+        verticalAlignment = Alignment.CenterVertically,
+    ) {
+        Icon(
+            if (open) Icons.Filled.KeyboardArrowDown else Icons.Filled.KeyboardArrowRight,
+            contentDescription = null,
+            tint = Palette.muted,
+            modifier = Modifier.size(18.dp),
+        )
+        Spacer(Modifier.width(4.dp))
+        Text(
+            Mcp.UNSIGNED_HEADING.uppercase(),
+            style = Type.tiny.copy(fontWeight = FontWeight.SemiBold),
+            modifier = Modifier.weight(1f, fill = false),
+        )
+        Text(" · ${rows.size}", style = Type.tiny)
+    }
+    if (!open) return
+    Text(Mcp.UNSIGNED_NOTE, style = Type.small, modifier = Modifier.padding(start = 20.dp, end = 20.dp, bottom = 4.dp))
+    rows.forEachIndexed { i, row ->
+        if (i > 0) HorizontalDivider(color = Palette.hairline, modifier = Modifier.padding(start = 20.dp))
+        CompactRow(row, state.busy[row.name], state.rowErrors[row.name], actions)
+    }
+}
+
+@Composable
+private fun CompactRow(row: McpServerRow, busy: String?, actionError: String?, actions: McpActions) {
+    Column(Modifier.fillMaxWidth().padding(start = 20.dp, end = 20.dp, top = 6.dp, bottom = 6.dp)) {
+        Row(Modifier.heightIn(min = 36.dp), verticalAlignment = Alignment.CenterVertically) {
+            Text(
+                Mcp.connectorName(row.name),
+                style = Type.body,
+                maxLines = 1,
+                overflow = TextOverflow.Ellipsis,
+                modifier = Modifier.weight(1f),
+            )
+            if (busy != null) {
+                CircularProgressIndicator(Modifier.size(14.dp), color = Palette.accent, strokeWidth = 2.dp)
+                Spacer(Modifier.width(8.dp))
+                Text(busy, style = Type.small)
+            } else if (row.canToggle) {
+                ActionPill("Disable", primary = false) { actions.setEnabled(row.name, false) }
+            }
+        }
+        actionError?.let { err ->
+            Row(Modifier.padding(top = 4.dp), verticalAlignment = Alignment.Top) {
+                Text(err, style = Type.small.copy(color = Palette.error), modifier = Modifier.weight(1f))
+                Box(Modifier.size(24.dp).clickable { actions.dismissRowError(row.name) }, contentAlignment = Alignment.Center) {
+                    Icon(Icons.Filled.Close, contentDescription = "Dismiss", tint = Palette.muted, modifier = Modifier.size(14.dp))
                 }
             }
         }

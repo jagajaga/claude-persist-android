@@ -84,6 +84,31 @@ class McpTest {
     }
 
     @Test
+    fun `unsigned claude ai connectors leave the groups for the fold, signed-in or failed ones stay`() {
+        fun connector(name: String, status: String) = McpServerRow(name = name, status = status, scope = "claudeai", transport = "claudeai-proxy")
+        val servers = listOf(
+            row("acme-docs", "needs-auth"), row("files", "connected"),
+            connector("claude.ai Gmail", "needs-auth"), connector("claude.ai asana", "needs-auth"), connector("Box", "needs-auth"),
+            connector("claude.ai Notes", "connected"), connector("claude.ai Wiki", "failed"),
+            // Not a connector, though named like one: it stays under Needs sign-in.
+            row("claude.ai Lookalike", "needs-auth"),
+        )
+        val groups = Mcp.groups(servers).toMap()
+        assertEquals(listOf("acme-docs", "claude.ai Lookalike"), groups[McpState.NeedsAuth]!!.map { it.name })
+        assertEquals(listOf("claude.ai Notes", "files"), groups[McpState.Connected]!!.map { it.name })
+        assertEquals(listOf("claude.ai Wiki"), groups[McpState.Failed]!!.map { it.name })
+        // Ordered by the name shown, which drops the prefix only where it is there.
+        val folded = Mcp.unsignedConnectors(servers)
+        assertEquals(listOf("claude.ai asana", "Box", "claude.ai Gmail"), folded.map { it.name })
+        assertEquals(listOf("asana", "Box", "Gmail"), folded.map { Mcp.connectorName(it.name) })
+        assertEquals("claude.ai ", Mcp.connectorName("claude.ai "))
+        assertEquals("2 need sign-in · 1 failed · 2 connected · 3 claude.ai not signed in", Mcp.summary(servers))
+        assertEquals("1 claude.ai not signed in", Mcp.summary(listOf(connector("claude.ai X", "needs-auth"))))
+        // Only connectors folded: the needs-sign-in group is gone, not shown empty.
+        assertEquals(emptyList<McpState>(), Mcp.groups(listOf(connector("claude.ai X", "needs-auth"))).map { it.first })
+    }
+
+    @Test
     fun `scope, transport and tool count read as short lines`() {
         assertEquals("user · http", Mcp.origin(McpServerRow("a", scope = "user", transport = "http")))
         assertEquals("stdio", Mcp.origin(McpServerRow("a", transport = "stdio")))

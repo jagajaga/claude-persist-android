@@ -73,15 +73,36 @@ object Mcp {
 
     private val COMMAND = Regex("""^/mcp(\s|$)""", RegexOption.IGNORE_CASE)
 
-    /** The servers under their headings, in [McpState] order, each group by name; empty groups left out. */
+    /**
+     * A claude.ai connector never signed in to at claude.ai. Nothing here can sign
+     * it in, and an account can carry dozens, so they are folded at the end of
+     * the list instead of burying the servers that need you.
+     */
+    fun isUnsignedConnector(row: McpServerRow): Boolean = row.scope == "claudeai" && row.state == McpState.NeedsAuth
+
+    /** The servers under their headings, in [McpState] order, each group by name; empty groups and unsigned connectors left out. */
     fun groups(servers: List<McpServerRow>): List<Pair<McpState, List<McpServerRow>>> =
         McpState.entries.mapNotNull { state ->
-            servers.filter { it.state == state }.sortedBy { it.name.lowercase() }.takeIf { it.isNotEmpty() }?.let { state to it }
+            servers.filter { it.state == state && !isUnsignedConnector(it) }.sortedBy { it.name.lowercase() }.takeIf { it.isNotEmpty() }?.let { state to it }
         }
 
-    /** "4 connected · 2 need sign-in · 1 failed", in the groups' order. */
-    fun summary(servers: List<McpServerRow>): String {
-        if (servers.isEmpty()) return "No MCP servers"
+    /** The folded group: unsigned claude.ai connectors, by the name the fold shows. */
+    fun unsignedConnectors(servers: List<McpServerRow>): List<McpServerRow> =
+        servers.filter(::isUnsignedConnector).sortedBy { connectorName(it.name).lowercase() }
+
+    /** "claude.ai Gmail" is "Gmail" under a heading that already says claude.ai. */
+    fun connectorName(name: String): String = name.removePrefix(CONNECTOR_PREFIX).ifBlank { name }
+
+    private const val CONNECTOR_PREFIX = "claude.ai "
+
+    const val UNSIGNED_HEADING = "claude.ai connectors, not signed in"
+    const val UNSIGNED_NOTE = "Sign in to these on claude.ai, under Settings › Connectors."
+
+    /** "4 connected · 2 need sign-in · 1 failed · 18 claude.ai not signed in", in the groups' order. */
+    fun summary(all: List<McpServerRow>): String {
+        if (all.isEmpty()) return "No MCP servers"
+        val servers = all.filterNot(::isUnsignedConnector)
+        val unsigned = all.size - servers.size
         val parts = McpState.entries.mapNotNull { state ->
             val n = servers.count { it.state == state }
             if (n == 0) null else "$n " + when (state) {
@@ -93,7 +114,7 @@ object Mcp {
                 McpState.Configured -> "configured"
             }
         }
-        return parts.joinToString(" · ")
+        return (parts + listOfNotNull(if (unsigned > 0) "$unsigned claude.ai not signed in" else null)).joinToString(" · ")
     }
 
     /** "user · http", what of the two is known; a claude.ai connector says so, as VS Code does. */
