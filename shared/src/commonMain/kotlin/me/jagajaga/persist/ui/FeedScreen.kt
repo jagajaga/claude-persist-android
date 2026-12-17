@@ -140,6 +140,12 @@ fun FeedScreen(store: Store, items: List<FeedItem>, onOpen: (String) -> Unit) {
 private fun ReplyBar(title: String, onCancel: () -> Unit, onSend: (String) -> Unit) {
     val state = rememberTextFieldState()
     val text = state.text.toString()
+    fun submit() {
+        val typed = state.text.trim().toString()
+        if (typed.isEmpty()) return
+        onSend(typed)
+        state.clearText()
+    }
     Column(
         Modifier
             .fillMaxWidth()
@@ -156,7 +162,7 @@ private fun ReplyBar(title: String, onCancel: () -> Unit, onSend: (String) -> Un
         Row(verticalAlignment = Alignment.CenterVertically) {
             Box(Modifier.weight(1f).heightIn(min = 28.dp, max = 160.dp)) {
                 if (text.isEmpty()) Text("Message this chat…", style = Type.body.copy(color = Palette.faint))
-                BasicTextField(state = state, textStyle = Type.body, cursorBrush = SolidColor(Palette.accent), modifier = Modifier.fillMaxWidth())
+                BasicTextField(state = state, textStyle = Type.body, cursorBrush = SolidColor(Palette.accent), modifier = Modifier.fillMaxWidth().enterSends(state, ::submit))
             }
             Spacer(Modifier.width(8.dp))
             val canSend = text.isNotBlank()
@@ -164,10 +170,7 @@ private fun ReplyBar(title: String, onCancel: () -> Unit, onSend: (String) -> Un
                 Modifier
                     .size(44.dp)
                     .background(if (canSend) Palette.button else Palette.border, CircleShape)
-                    .clickable(enabled = canSend) {
-                        onSend(text.trim())
-                        state.clearText()
-                    },
+                    .clickable(enabled = canSend, onClick = ::submit),
                 contentAlignment = Alignment.Center,
             ) { Icon(Icons.Filled.ArrowUpward, contentDescription = "Send", tint = Palette.onButton) }
         }

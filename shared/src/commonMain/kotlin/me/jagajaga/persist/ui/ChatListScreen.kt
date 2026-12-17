@@ -119,7 +119,7 @@ fun ChatListScreen(
             androidx.compose.material3.AlertDialog(
                 onDismissRequest = { renaming = null },
                 title = { Text("Rename chat") },
-                text = { androidx.compose.material3.OutlinedTextField(value = title, onValueChange = { title = it }, singleLine = true) },
+                text = { androidx.compose.material3.OutlinedTextField(value = title, onValueChange = { title = it }, singleLine = true, modifier = Modifier.enterConfirms(title.isNotBlank()) { onRename(target, title.trim()); renaming = null }) },
                 confirmButton = {
                     androidx.compose.material3.TextButton(enabled = title.isNotBlank(), onClick = { onRename(target, title.trim()); renaming = null }) { Text("Rename") }
                 },

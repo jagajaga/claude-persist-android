@@ -23,6 +23,9 @@ interface Platform {
     /** Chat list beside the open chat when the window is wide enough; a phone keeps one screen at a time. */
     val twoPane: Boolean
 
+    /** Enter sends a message, at a real keyboard; on a phone it starts a new line. */
+    val enterSends: Boolean
+
     /** Posts and takes down the system's notifications. */
     val notices: NoticeDisplay
 

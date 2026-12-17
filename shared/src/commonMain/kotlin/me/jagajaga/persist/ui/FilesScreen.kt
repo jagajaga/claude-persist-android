@@ -107,25 +107,25 @@ fun FilesScreen(store: Store, startPath: String, pickFolder: ((String) -> Unit)?
         if (naming) {
             var name by remember { mutableStateOf("") }
             var problem by remember { mutableStateOf<String?>(null) }
+            val ok = name.isNotBlank() && !name.contains('/')
+            fun create(then: (String) -> Unit) {
+                val target = path.trimEnd('/') + "/" + name.trim()
+                scope.launch {
+                    runCatching { store.mkdir(target) }
+                        .onSuccess { naming = false; reload++; then(target) }
+                        .onFailure { problem = it.message }
+                }
+            }
             androidx.compose.material3.AlertDialog(
                 onDismissRequest = { naming = false },
                 title = { Text("New folder in ${path.trimEnd('/').substringAfterLast('/').ifEmpty { "/" }}") },
                 text = {
                     Column {
-                        androidx.compose.material3.OutlinedTextField(value = name, onValueChange = { name = it; problem = null }, singleLine = true, placeholder = { Text("Folder name") })
+                        androidx.compose.material3.OutlinedTextField(value = name, onValueChange = { name = it; problem = null }, singleLine = true, placeholder = { Text("Folder name") }, modifier = Modifier.enterConfirms(ok) { create {} })
                         problem?.let { Text(it, style = Type.small.copy(color = Palette.error)) }
                     }
                 },
                 confirmButton = {
-                    val ok = name.isNotBlank() && !name.contains('/')
-                    fun create(then: (String) -> Unit) {
-                        val target = path.trimEnd('/') + "/" + name.trim()
-                        scope.launch {
-                            runCatching { store.mkdir(target) }
-                                .onSuccess { naming = false; reload++; then(target) }
-                                .onFailure { problem = it.message }
-                        }
-                    }
                     Row {
                         androidx.compose.material3.TextButton(enabled = ok, onClick = { create {} }) { Text("Create") }
                         // Starting a chat: make its folder and go straight into it.
