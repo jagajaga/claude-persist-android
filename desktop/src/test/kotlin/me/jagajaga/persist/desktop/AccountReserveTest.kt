@@ -15,6 +15,10 @@ import androidx.compose.ui.test.onAllNodesWithText
 import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.onRoot
 import androidx.compose.ui.test.performClick
+import androidx.compose.ui.test.assertTextContains
+import androidx.compose.ui.test.performTextInput
+import androidx.compose.ui.test.onNodeWithTag
+import androidx.compose.ui.test.onAllNodesWithTag
 import androidx.compose.ui.test.performScrollTo
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.Lifecycle
@@ -111,7 +115,8 @@ class AccountReserveTest {
         server.start()
     }
 
-    private fun store(): Store {
+    private fun store(work: Int = 20): Store {
+        reserves = mapOf(null to 0, WORK to work)
         daemon()
         val gw = GatewayClient(scope, wsUrl = { server.url("/proxy/7790/ws").toString().replaceFirst("http", "ws") }, cookie = { null })
         gw.start()
@@ -138,46 +143,64 @@ class AccountReserveTest {
 
     @Test
     fun `it shows the share the server holds`() {
-        show(store(), WORK, AccountInfo("work", WORK, reservePercent = 20))
+        show(store(50), WORK, AccountInfo("work", WORK, reservePercent = 50))
         rule.onNodeWithText("Keep in reserve").assertExists()
-        rule.onNodeWithText("20%").assertIsSelected()
-        for (other in listOf("0%", "10%", "30%", "50%")) rule.onNodeWithText(other).assertIsNotSelected()
-        rule.onNodeWithText("Stops using this account at 80% and moves chats to another.").assertExists()
+        rule.onNodeWithText("50%").assertIsSelected()
+        for (other in listOf("Off", "70%", "Custom")) rule.onNodeWithText(other).assertIsNotSelected()
+        rule.onNodeWithText("Stops using this account at 50% and moves chats to another.").assertExists()
+        assertEquals("no number box for a preset", 0, rule.onAllNodesWithTag("reserve-custom").fetchSemanticsNodes().size)
     }
 
     @Test
     fun `a tap asks the server to keep that share of that account`() {
-        val store = store()
-        show(store, WORK, AccountInfo("work", WORK, reservePercent = 20))
-        rule.onNodeWithText("30%").performClick()
+        show(store(0), WORK, AccountInfo("work", WORK, reservePercent = 0))
+        rule.onNodeWithText("70%").performClick()
         val req = nextAsk()
         assertEquals("setAccountReserve", req["op"]!!.jsonPrimitive.content)
         assertEquals(WORK, req["configDir"]!!.jsonPrimitive.content)
-        assertEquals(30, req["percent"]!!.jsonPrimitive.int)
-        rule.waitUntil(5_000) { store.accounts.value.any { it.configDir == WORK && it.reservePercent == 30 } }
-        rule.waitForIdle()
-        rule.onNodeWithText("30%").assertIsSelected()
-        rule.onNodeWithText("20%").assertIsNotSelected()
-        rule.onNodeWithText("Stops using this account at 70% and moves chats to another.").assertExists()
+        assertEquals(70, req["percent"]!!.jsonPrimitive.int)
+        rule.waitUntil(5_000) { rule.onAllNodesWithText("Stops using this account at 30% and moves chats to another.").fetchSemanticsNodes().isNotEmpty() }
+        rule.onNodeWithText("70%").assertIsSelected()
+        rule.onNodeWithText("Off").assertIsNotSelected()
+    }
+
+    @Test
+    fun `custom takes any number from 1 to 90`() {
+        show(store(0), WORK, AccountInfo("work", WORK, reservePercent = 0))
+        rule.onNodeWithText("Custom").performClick()
+        rule.onNodeWithText("Custom").assertIsSelected()
+        rule.onNodeWithTag("reserve-custom").performTextInput("35")
+        rule.onNodeWithText("Save").performClick()
+        val req = nextAsk()
+        assertEquals(35, req["percent"]!!.jsonPrimitive.int)
+        rule.waitUntil(5_000) { rule.onAllNodesWithText("Stops using this account at 65% and moves chats to another.").fetchSemanticsNodes().isNotEmpty() }
+        rule.onNodeWithText("Custom").assertIsSelected()
+    }
+
+    @Test
+    fun `a share of no preset shows as custom with its number`() {
+        show(store(35), WORK, AccountInfo("work", WORK, reservePercent = 35))
+        rule.onNodeWithText("Custom").assertIsSelected()
+        rule.onNodeWithTag("reserve-custom").assertTextContains("35")
     }
 
     @Test
     fun `the default account is asked for by a null folder`() {
         show(store(), null, AccountInfo("default", null, reservePercent = 0))
         rule.onNodeWithText("Off: this account is used up to its limit.").assertExists()
-        rule.onNodeWithText("10%").performClick()
+        rule.onNodeWithText("70%").performClick()
         val req = nextAsk()
         assertEquals(JsonNull, req["configDir"])
-        assertEquals(10, req["percent"]!!.jsonPrimitive.int)
+        assertEquals(70, req["percent"]!!.jsonPrimitive.int)
     }
 
     @Test
     fun `a refusal puts the old share back and says so`() {
-        show(store(), WORK, AccountInfo("work", WORK, reservePercent = 20))
+        show(store(70), WORK, AccountInfo("work", WORK, reservePercent = 70))
         rule.onNodeWithText("50%").performClick()
         nextAsk()
         rule.waitUntil(5_000) { rule.onAllNodesWithText("Not saved: unknown op", substring = true).fetchSemanticsNodes().isNotEmpty() }
-        rule.onNodeWithText("20%").assertIsSelected()
+        rule.onNodeWithText("70%").assertIsSelected()
         rule.onNodeWithText("50%").assertIsNotSelected()
     }
 

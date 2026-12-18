@@ -48,12 +48,17 @@ object Options {
         return listOf("") + withCurrent
     }
 
-    /** How much of an account's limits can be kept back, in percent; 0 is none. */
-    val RESERVE_CHOICES = listOf(0, 10, 20, 30, 50)
+    /** The ready-made shares to keep back, in percent; 0 is none. Anything else is Custom. */
+    val RESERVE_PRESETS = listOf(0, 50, 70)
 
-    /** The choices, with the account's own value among them when the server holds another. */
-    fun reserveChoices(current: Int): List<Int> =
-        if (current in RESERVE_CHOICES) RESERVE_CHOICES else (RESERVE_CHOICES + current).sorted()
+    /** The buttons of the reserve row: the presets, then Custom. */
+    val RESERVE_LABELS = listOf("Off", "50%", "70%", "Custom")
+
+    /** Which button a share lights: its preset, or Custom (the last). */
+    fun reserveSegment(percent: Int): Int = RESERVE_PRESETS.indexOf(percent).takeIf { it >= 0 } ?: RESERVE_PRESETS.size
+
+    /** A typed custom share: a whole number from 1 to 90, or null. */
+    fun parseReserve(text: String): Int? = text.trim().removeSuffix("%").trim().toIntOrNull()?.takeIf { it in 1..90 }
 
     /** What keeping [percent] back does, in a line. */
     fun reserveHint(percent: Int): String =

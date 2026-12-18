@@ -124,9 +124,17 @@ class OptionsTest {
     }
 
     @Test
-    fun `the reserve choices keep a share the server holds that is not among them`() {
-        assertEquals(listOf(0, 10, 20, 30, 50), Options.reserveChoices(20))
-        assertEquals(listOf(0, 10, 20, 30, 40, 50), Options.reserveChoices(40))
+    fun `the reserve row is Off, 50, 70 and Custom from 1 to 90`() {
+        assertEquals(listOf("Off", "50%", "70%", "Custom"), Options.RESERVE_LABELS)
+        assertEquals(0, Options.reserveSegment(0))
+        assertEquals(1, Options.reserveSegment(50))
+        assertEquals(2, Options.reserveSegment(70))
+        assertEquals("any other share is Custom", 3, Options.reserveSegment(35))
+        assertEquals(35, Options.parseReserve("35"))
+        assertEquals(35, Options.parseReserve(" 35% "))
+        assertEquals(null, Options.parseReserve("0"))
+        assertEquals(null, Options.parseReserve("91"))
+        assertEquals(null, Options.parseReserve("x"))
         assertEquals("Stops using this account at 80% and moves chats to another.", Options.reserveHint(20))
         assertEquals("Off: this account is used up to its limit.", Options.reserveHint(0))
     }
