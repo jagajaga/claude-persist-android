@@ -598,7 +598,9 @@ private fun ChatTabs(
                                 .width(width)
                                 .height(28.dp)
                                 .clip(RoundedCornerShape(6.dp))
-                                .then(if (on || lifted) Modifier.background(Palette.track) else Modifier.hoverFill())
+                                // The gesture comes before the look: a tab's look changes as the press
+                                // picks it, and a change in the chain before it throws the gesture away
+                                // half done, so a tab not in view could not be dragged.
                                 .semantics {
                                     role = Role.Tab
                                     selected = on
@@ -650,6 +652,7 @@ private fun ChatTabs(
                                         dragOffset = 0f
                                     }
                                 }
+                                .then(if (on || lifted) Modifier.background(Palette.track) else Modifier.hoverFill())
                                 .padding(start = 10.dp, end = 4.dp),
                             verticalAlignment = Alignment.CenterVertically,
                         ) {

@@ -189,6 +189,21 @@ class TabStripTest {
     }
 
     @Test
+    fun `a tab not in view can be dragged too`() {
+        val app = app(4, 1000)
+        val step = with(rule.density) { (tabs()[0].size.width + 2.dp.toPx()) }
+        rule.onAllNodesWithTag("tab")[3].performMouseInput {
+            moveTo(center)
+            press()
+            repeat(10) { moveBy(Offset(-step * 1.8f / 10, 0f)) }
+            release()
+        }
+        frames(200)
+        assertEquals(listOf("c1", "c4", "c2", "c3"), app.container.store.tabs.value)
+        assertEquals("the dragged tab is in view", 1, selected())
+    }
+
+    @Test
     fun `closing with the mouse keeps the widths until the pointer leaves`() {
         app(6, 1000)
         val before = widthsDp().first()
