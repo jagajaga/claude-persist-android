@@ -77,7 +77,13 @@ fun ChatPager(
         snapshotFlow { pager.settledPage }.collect { page -> ids.getOrNull(page)?.let { current = it } }
     }
 
+    // The tabs as they are now, not as they were when this was drawn: a click
+    // handled before the redraw (a second x in a row) worked from the old list
+    // and put back the tab closed a moment before.
+    fun liveIds(): List<String> = Tabs.visible(store.tabs.value, startId, startSaved, known).ifEmpty { listOf(startId) }
+
     fun close(id: String) {
+        val ids = liveIds()
         store.tabClosed(id, ids.indexOf(id))
         val (left, next) = Tabs.close(ids, id, current)
         store.setTabs(left)
@@ -89,11 +95,11 @@ fun ChatPager(
     val keys = remember { TabKeys() }
     androidx.compose.runtime.SideEffect {
         keys.close = { close(current) }
-        keys.step = { by -> if (ids.size > 1) current = ids[(ids.indexOf(current) + by).mod(ids.size)] }
-        keys.pick = { n -> Tabs.pick(ids, n)?.let { current = it } }
+        keys.step = { by -> liveIds().let { ids -> if (ids.size > 1) current = ids[(ids.indexOf(current) + by).mod(ids.size)] } }
+        keys.pick = { n -> Tabs.pick(liveIds(), n)?.let { current = it } }
         keys.reopen = {
             store.reopenTab()?.let { (id, at) ->
-                store.setTabs(Tabs.reopen(ids, id, at))
+                store.setTabs(Tabs.reopen(liveIds(), id, at))
                 current = id
             }
         }
@@ -145,7 +151,7 @@ fun ChatPager(
         strip = ids.mapNotNull { id -> sessions.firstOrNull { it.id == id } },
         onSelect = { id -> ids.indexOf(id).takeIf { it >= 0 }?.let { if (Form.desktop) current = ids[it] else scope.launch { pager.animateScrollToPage(it) } } },
         onCloseTab = ::close,
-        onMoveTab = { id, to -> store.setTabs(Tabs.move(ids, id, to)) },
+        onMoveTab = { id, to -> store.setTabs(Tabs.move(liveIds(), id, to)) },
         onMove = onMove,
         banner = banner,
     ) {

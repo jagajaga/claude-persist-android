@@ -665,7 +665,31 @@ private fun ChatTabs(
                             if (width >= TAB_ROOMY) Engines.tag(s)?.let { Spacer(Modifier.width(5.dp)); me.jagajaga.persist.ui.Badge(it, Palette.accent) }
                             if (on || width >= TAB_ROOMY) {
                                 Spacer(Modifier.width(3.dp))
-                                Box(Modifier.size(18.dp).clip(RoundedCornerShape(4.dp)).hoverFill().clickable { closeByMouse() }, contentAlignment = Alignment.Center) {
+                                Box(
+                                    Modifier.size(18.dp).clip(RoundedCornerShape(4.dp)).hoverFill()
+                                        .semantics { role = Role.Button; onClick { closeByMouse(); true } }
+                                        // The press is the x's alone: the tab under it never sees it, so
+                                        // closing another tab does not pick it first and leave you on its
+                                        // neighbour instead of where you were.
+                                        .pointerInput(Unit) {
+                                            awaitEachGesture {
+                                                val press = awaitPointerEvent()
+                                                if (press.type != PointerEventType.Press || !press.buttons.isPrimaryPressed) return@awaitEachGesture
+                                                val down = press.changes.firstOrNull() ?: return@awaitEachGesture
+                                                down.consume()
+                                                while (true) {
+                                                    val change = awaitPointerEvent().changes.firstOrNull { it.id == down.id } ?: break
+                                                    change.consume()
+                                                    if (!change.pressed) {
+                                                        val p = change.position
+                                                        if (p.x in 0f..size.width.toFloat() && p.y in 0f..size.height.toFloat()) closeByMouse()
+                                                        break
+                                                    }
+                                                }
+                                            }
+                                        },
+                                    contentAlignment = Alignment.Center,
+                                ) {
                                     Icon(Icons.Filled.Close, contentDescription = "Close tab", tint = Palette.muted, modifier = Modifier.size(12.dp))
                                 }
                             } else {
