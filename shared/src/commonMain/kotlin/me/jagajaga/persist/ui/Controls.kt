@@ -15,10 +15,16 @@ import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.RowScope
 import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.IntrinsicSize
+import androidx.compose.foundation.layout.fillMaxHeight
+import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.heightIn
+import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.widthIn
+import androidx.compose.foundation.selection.selectable
+import androidx.compose.foundation.selection.selectableGroup
 import androidx.compose.foundation.selection.toggleable
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
@@ -40,6 +46,7 @@ import androidx.compose.ui.input.pointer.PointerEventType
 import androidx.compose.ui.input.pointer.isSecondaryPressed
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.semantics.Role
+import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.window.Dialog
@@ -215,6 +222,37 @@ fun Switch(checked: Boolean, onCheckedChange: (Boolean) -> Unit) {
             .padding(2.dp),
         contentAlignment = if (checked) Alignment.CenterEnd else Alignment.CenterStart,
     ) { Box(Modifier.size(16.dp).background(Palette.onButton, CircleShape)) }
+}
+
+/**
+ * One of a few short choices side by side, the chosen one filled. 40 dp tall
+ * for a finger, 26 for a mouse; each choice is a radio button to a screen reader.
+ */
+@Composable
+fun Segmented(options: List<String>, selected: Int, onSelect: (Int) -> Unit, modifier: Modifier = Modifier) {
+    val shape = Form.pill
+    Row(modifier.height(IntrinsicSize.Min).clip(shape).background(Palette.surface).border(1.dp, Palette.border, shape).selectableGroup()) {
+        options.forEachIndexed { i, label ->
+            if (i > 0) Box(Modifier.width(1.dp).fillMaxHeight().background(Palette.border))
+            val on = i == selected
+            Box(
+                Modifier
+                    .background(if (on) Palette.button else androidx.compose.ui.graphics.Color.Transparent)
+                    .hoverFill(!on)
+                    .selectable(on, role = Role.RadioButton) { onSelect(i) }
+                    .heightIn(min = if (Form.desktop) 26.dp else 40.dp)
+                    .widthIn(min = if (Form.desktop) 44.dp else 52.dp)
+                    .padding(horizontal = 10.dp),
+                contentAlignment = Alignment.Center,
+            ) {
+                Text(
+                    label,
+                    style = Type.small.copy(color = if (on) Palette.onButton else Palette.text, fontWeight = if (on) FontWeight.SemiBold else FontWeight.Normal),
+                    maxLines = 1,
+                )
+            }
+        }
+    }
 }
 
 private val SHEET_WIDTH: Dp = 480.dp

@@ -790,6 +790,15 @@ class Store(
         refreshSessions()
     }
 
+    /** Keep [percent] of an account's limits in reserve; null is the default account. */
+    suspend fun setAccountReserve(configDir: String?, percent: Int) {
+        val result = gw.request(
+            "setAccountReserve",
+            mapOf("configDir" to (configDir?.let { JsonPrimitive(it) } ?: JsonNull), "percent" to JsonPrimitive(percent)),
+        )
+        result?.let { _accounts.value = json.decodeFromJsonElement(ListSerializer(AccountInfo.serializer()), it) }
+    }
+
     suspend fun setAccount(configDir: String?) {
         val result = gw.request("setAccount", mapOf("configDir" to (configDir?.let { JsonPrimitive(it) } ?: JsonNull)))
         result?.let { _accounts.value = json.decodeFromJsonElement(ListSerializer(AccountInfo.serializer()), it) }

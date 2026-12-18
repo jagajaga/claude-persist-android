@@ -217,6 +217,12 @@ data class AccountInfo(
     val loginExpired: Boolean = false,
     /** The email this account is signed in as, when the server knows it. */
     val email: String? = null,
+    /**
+     * The share of each limit kept back, 0..90: at 100 minus this much use of
+     * its 5-hour or weekly window the server stops using the account until the
+     * window resets, and moves its chats to one with room.
+     */
+    val reservePercent: Int = 0,
 )
 
 /** One Gemini model as Antigravity lists it (EngineModel in protocol.ts). */

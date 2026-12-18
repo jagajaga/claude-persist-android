@@ -48,6 +48,18 @@ object Options {
         return listOf("") + withCurrent
     }
 
+    /** How much of an account's limits can be kept back, in percent; 0 is none. */
+    val RESERVE_CHOICES = listOf(0, 10, 20, 30, 50)
+
+    /** The choices, with the account's own value among them when the server holds another. */
+    fun reserveChoices(current: Int): List<Int> =
+        if (current in RESERVE_CHOICES) RESERVE_CHOICES else (RESERVE_CHOICES + current).sorted()
+
+    /** What keeping [percent] back does, in a line. */
+    fun reserveHint(percent: Int): String =
+        if (percent <= 0) "Off: this account is used up to its limit."
+        else "Stops using this account at ${100 - percent}% and moves chats to another."
+
     /** "5h 42%": the window nearest its limit. Another account's reading says how old it is. */
     fun usage(account: AccountInfo, now: Long): String? {
         val reading = account.lastUsage ?: return null
