@@ -28,6 +28,7 @@ import androidx.compose.material3.NavigationBar
 import androidx.compose.material3.NavigationBarItem
 import me.jagajaga.persist.ui.OutlinedButton
 import androidx.compose.material3.OutlinedTextField
+import androidx.compose.ui.platform.testTag
 import androidx.compose.material3.Scaffold
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
@@ -631,25 +632,54 @@ fun AccountReserve(store: me.jagajaga.persist.data.Store, account: me.jagajaga.p
     var asked by remember(account.configDir) { mutableStateOf<Int?>(null) }
     var error by remember(account.configDir) { mutableStateOf<String?>(null) }
     val shown = asked ?: account.reservePercent
-    val choices = me.jagajaga.persist.ui.chat.Options.reserveChoices(shown)
+    val presets = me.jagajaga.persist.ui.chat.Options.RESERVE_PRESETS
+    // Custom is open while chosen, or while the share is one of no preset.
+    var customOpen by remember(account.configDir) { mutableStateOf(false) }
+    val custom = customOpen || shown !in presets
+    var typed by remember(account.configDir) { mutableStateOf(if (shown in presets) "" else "$shown") }
+    fun save(percent: Int) {
+        if (percent == shown) return
+        asked = percent
+        error = null
+        scope.launch {
+            runCatching { store.setAccountReserve(account.configDir, percent) }
+                .onFailure { error = "Not saved: ${it.message ?: "the server refused"}" }
+            asked = null
+        }
+    }
+    val typedPercent = me.jagajaga.persist.ui.chat.Options.parseReserve(typed)
+    fun saveTyped() { typedPercent?.let(::save) }
     Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
         Text("Keep in reserve", style = Type.small.copy(color = Palette.text))
         Segmented(
-            options = choices.map { "$it%" },
-            selected = choices.indexOf(shown),
+            options = me.jagajaga.persist.ui.chat.Options.RESERVE_LABELS,
+            selected = if (custom) presets.size else presets.indexOf(shown),
             onSelect = { i ->
-                val percent = choices[i]
-                if (percent != shown) {
-                    asked = percent
-                    error = null
-                    scope.launch {
-                        runCatching { store.setAccountReserve(account.configDir, percent) }
-                            .onFailure { error = "Not saved: ${it.message ?: "the server refused"}" }
-                        asked = null
-                    }
+                if (i < presets.size) {
+                    customOpen = false
+                    save(presets[i])
+                } else {
+                    customOpen = true
+                    if (shown !in presets) typed = "$shown"
                 }
             },
         )
+        if (custom) {
+            Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                OutlinedTextField(
+                    value = typed,
+                    onValueChange = { v -> typed = v.filter(Char::isDigit).take(2) },
+                    singleLine = true,
+                    suffix = { Text("%") },
+                    placeholder = { Text("1–90") },
+                    isError = typed.isNotEmpty() && typedPercent == null,
+                    keyboardOptions = androidx.compose.foundation.text.KeyboardOptions(keyboardType = androidx.compose.ui.text.input.KeyboardType.Number, imeAction = androidx.compose.ui.text.input.ImeAction.Done),
+                    keyboardActions = androidx.compose.foundation.text.KeyboardActions(onDone = { saveTyped() }),
+                    modifier = Modifier.width(110.dp).testTag("reserve-custom"),
+                )
+                TextButton(onClick = ::saveTyped, enabled = typedPercent != null && typedPercent != shown) { Text("Save") }
+            }
+        }
         Text(
             error ?: me.jagajaga.persist.ui.chat.Options.reserveHint(shown),
             style = Type.tiny.copy(color = if (error != null) Palette.error else Palette.muted),
