@@ -43,4 +43,39 @@ class TabsTest {
     fun `before it is saved, the chat opened on is shown already`() {
         assertEquals(listOf("a", "c"), Tabs.visible(listOf("a"), "c", startSaved = false, known = emptySet()))
     }
+
+    @Test
+    fun `a dragged tab lands where it is dropped`() {
+        assertEquals(listOf("b", "c", "a"), Tabs.move(listOf("a", "b", "c"), "a", 2))
+        assertEquals(listOf("c", "a", "b"), Tabs.move(listOf("a", "b", "c"), "c", 0))
+        assertEquals(listOf("a", "b", "c"), Tabs.move(listOf("a", "b", "c"), "b", 1))
+        assertEquals(listOf("b", "c", "a"), Tabs.move(listOf("a", "b", "c"), "a", 99))
+        assertEquals(listOf("a", "b"), Tabs.move(listOf("a", "b"), "gone", 0))
+    }
+
+    @Test
+    fun `cmd and a number picks that tab, and nine the last`() {
+        val tabs = listOf("a", "b", "c")
+        assertEquals("a", Tabs.pick(tabs, 1))
+        assertEquals("c", Tabs.pick(tabs, 3))
+        assertEquals(null, Tabs.pick(tabs, 4))
+        assertEquals("c", Tabs.pick(tabs, 9))
+        assertEquals("l", Tabs.pick(('a'..'l').map { "$it" }, 9))
+        assertEquals(null, Tabs.pick(emptyList(), 9))
+    }
+
+    @Test
+    fun `a reopened tab goes back where it was`() {
+        assertEquals(listOf("a", "b", "c"), Tabs.reopen(listOf("a", "c"), "b", 1))
+        assertEquals(listOf("a", "b"), Tabs.reopen(listOf("a"), "b", 5))
+        assertEquals(listOf("a", "b"), Tabs.reopen(listOf("a", "b"), "b", 0))
+    }
+
+    @Test
+    fun `tabs share the room between the narrowest and the widest`() {
+        assertEquals(225f, Tabs.width(1000f, 3, 76f, 225f, 2f), 0.01f)
+        assertEquals((600f - 2f * 4) / 5, Tabs.width(600f, 5, 76f, 225f, 2f), 0.01f)
+        assertEquals(76f, Tabs.width(600f, 20, 76f, 225f, 2f), 0.01f)
+    }
 }
+

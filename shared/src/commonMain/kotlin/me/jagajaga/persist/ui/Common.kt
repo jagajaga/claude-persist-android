@@ -70,7 +70,11 @@ fun ConnectionBanner(
     val queuedText = if (queued > 0) " · $queued queued" else ""
     val (text, color, action) = when (state) {
         // Online with messages waiting: say what the last try ran into, and offer to try now.
-        is ConnectionState.Online -> {
+        // The live link still works but the sign-in behind it has gone (a
+        // pasted picture uploads over plain HTTP): say so, and offer the fix.
+        is ConnectionState.Online -> if (sending.signedOut) {
+            Triple("Signed out · $queued waiting to send. Sign in again to send ${if (queued == 1) "it" else "them"}.", Palette.warnSoft, "Sign in" to onLogin)
+        } else {
             val last = when {
                 sending.trying -> "sending now"
                 sending.lastTryAt == 0L -> "waiting"

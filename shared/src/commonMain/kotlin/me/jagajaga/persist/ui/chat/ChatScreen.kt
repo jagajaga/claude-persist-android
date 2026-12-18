@@ -1,5 +1,25 @@
 package me.jagajaga.persist.ui.chat
 
+import androidx.compose.foundation.gestures.awaitEachGesture
+import androidx.compose.foundation.layout.BoxWithConstraints
+import androidx.compose.material.icons.filled.Add
+import androidx.compose.runtime.rememberUpdatedState
+import androidx.compose.ui.zIndex
+import androidx.compose.ui.input.pointer.isPrimaryPressed
+import androidx.compose.ui.input.pointer.isTertiaryPressed
+import androidx.compose.ui.graphics.graphicsLayer
+import androidx.compose.ui.input.pointer.PointerEventType
+import androidx.compose.ui.input.pointer.pointerInput
+import androidx.compose.ui.input.pointer.positionChange
+import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.ui.platform.testTag
+import androidx.compose.ui.semantics.Role
+import androidx.compose.ui.semantics.onClick
+import androidx.compose.ui.semantics.role
+import androidx.compose.ui.semantics.selected
+import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.unit.Dp
+import me.jagajaga.persist.ui.list.Tabs
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
@@ -133,6 +153,8 @@ fun ChatFrame(
     onAsked: () -> Unit,
     onSelect: (String) -> Unit,
     onCloseTab: (String) -> Unit,
+    /** A tab dragged to another place in the strip. */
+    onMoveTab: (String, Int) -> Unit = { _, _ -> },
     onMove: (String) -> Unit,
     banner: @Composable () -> Unit,
     thread: @Composable ColumnScope.() -> Unit,
@@ -156,7 +178,7 @@ fun ChatFrame(
         val decisions = store.boards.waiting(sessionId, board, answered)
         val onStop: () -> Unit = { scope.launch { runCatching { store.interrupt(sessionId) } } }
         if (Form.desktop) {
-            ChatTabs(strip, sessionId, onSelect, onCloseTab)
+            ChatTabs(strip, sessionId, onSelect, onCloseTab, onMoveTab, onNew = { c.commands.tryEmit(me.jagajaga.persist.AppCommand.NewChat) })
             ChatBar(session, tasks, decisions, onView, onStop, onMove = { onMove(sessionId) })
         } else {
             TopBar(session, tasks, decisions, onView, onBack, onStop, onClose = { onCloseTab(sessionId) }, onMove = { onMove(sessionId) })
@@ -504,53 +526,173 @@ private fun TopBar(session: SessionInfo?, tasks: Boolean, decisions: Int, onView
 }
 
 /**
- * A desktop's open chats: tabs along the top of the window, the one in view
- * joined to what is under it. The middle button closes a tab, as in a browser.
+ * The open chats as tabs, as Firefox has them. All the same width, sharing
+ * the bar until they reach their narrowest, then the strip scrolls. A tab is
+ * picked as the button goes down, and dragged sideways to move it. The
+ * middle button closes one. Closing with the mouse keeps the others' width
+ * until the pointer leaves the strip, so the next tab's x comes under the
+ * pointer and a row of tabs closes click by click. The x shows on every tab
+ * wide enough for it, otherwise only on the one in view. + opens a new chat.
  */
 @Composable
-private fun ChatTabs(strip: List<SessionInfo>, current: String, onSelect: (String) -> Unit, onClose: (String) -> Unit) {
-    val state = rememberLazyListState()
-    val index = strip.indexOfFirst { it.id == current }
-    LaunchedEffect(index, strip.size) {
-        if (index >= 0 && state.layoutInfo.visibleItemsInfo.none { it.index == index && it.offset >= 0 && it.offset + it.size <= state.layoutInfo.viewportEndOffset }) state.animateScrollToItem(index)
-    }
+private fun ChatTabs(
+    strip: List<SessionInfo>,
+    current: String,
+    onSelect: (String) -> Unit,
+    onClose: (String) -> Unit,
+    onMoveTab: (String, Int) -> Unit,
+    onNew: () -> Unit,
+) {
+    val scroll = rememberScrollState()
+    val density = LocalDensity.current
+    // The width tabs keep while you close them with the mouse.
+    var frozen by remember { mutableStateOf<Dp?>(null) }
+    // The tab being dragged, and how far from its place.
+    var dragged by remember { mutableStateOf<String?>(null) }
+    var dragOffset by remember { mutableStateOf(0f) }
+    val order by rememberUpdatedState(strip.map { it.id })
+    // The gesture outlives a redraw: it must call today's, not the first.
+    val select by rememberUpdatedState(onSelect)
+    val close by rememberUpdatedState(onClose)
+    val move by rememberUpdatedState(onMoveTab)
     PaneBar {
-        LazyRow(
-            state = state,
-            modifier = Modifier.weight(1f, fill = false).padding(start = 8.dp),
-            horizontalArrangement = Arrangement.spacedBy(2.dp),
-            verticalAlignment = Alignment.CenterVertically,
+        BoxWithConstraints(
+            Modifier.weight(1f).padding(start = 8.dp).pointerInput(Unit) {
+                awaitPointerEventScope {
+                    while (true) if (awaitPointerEvent().type == PointerEventType.Exit) frozen = null
+                }
+            },
         ) {
-            items(strip, key = { it.id }) { s ->
-                val on = s.id == current
+            val fit = Tabs.width((maxWidth - NEW_TAB - TAB_GAP).value, strip.size, TAB_MIN.value, TAB_MAX.value, TAB_GAP.value).dp
+            val width = frozen?.let { minOf(it, fit) } ?: fit
+            val step = with(density) { (width + TAB_GAP).toPx() }
+            val index = strip.indexOfFirst { it.id == current }
+            LaunchedEffect(index, strip.size, width, scroll.viewportSize) {
+                // Before the strip is laid out it has no width, and everything would look out of sight.
+                if (index < 0 || scroll.viewportSize == 0) return@LaunchedEffect
+                val start = (index * step).toInt()
+                val end = start + with(density) { width.roundToPx() }
+                when {
+                    start < scroll.value -> scroll.animateScrollTo(start)
+                    end > scroll.value + scroll.viewportSize -> scroll.animateScrollTo(end - scroll.viewportSize)
+                }
+            }
+            Row(verticalAlignment = Alignment.CenterVertically) {
                 Row(
-                    Modifier
-                        .height(28.dp)
-                        .clip(RoundedCornerShape(6.dp))
-                        .then(if (on) Modifier.background(Palette.track) else Modifier.hoverFill())
-                        .clickable { onSelect(s.id) }
-                        .padding(start = 10.dp, end = 4.dp),
+                    Modifier.weight(1f, fill = false).horizontalScroll(scroll),
+                    horizontalArrangement = Arrangement.spacedBy(TAB_GAP),
                     verticalAlignment = Alignment.CenterVertically,
                 ) {
-                    StatusDot(working = s.working, error = s.status == "error", modifier = Modifier.size(7.dp))
-                    Spacer(Modifier.width(7.dp))
-                    Text(
-                        s.title.ifBlank { "Untitled chat" },
-                        style = Type.small.copy(color = if (on) Palette.text else Palette.muted),
-                        maxLines = 1,
-                        overflow = TextOverflow.Ellipsis,
-                        modifier = Modifier.widthIn(max = 190.dp),
-                    )
-                    Engines.tag(s)?.let { Spacer(Modifier.width(5.dp)); me.jagajaga.persist.ui.Badge(it, Palette.accent) }
-                    Spacer(Modifier.width(3.dp))
-                    Box(Modifier.size(18.dp).clip(RoundedCornerShape(4.dp)).hoverFill().clickable { onClose(s.id) }, contentAlignment = Alignment.Center) {
-                        Icon(Icons.Filled.Close, contentDescription = "Close tab", tint = Palette.muted, modifier = Modifier.size(12.dp))
+                    for (s in strip) key(s.id) {
+                        val on = s.id == current
+                        val lifted = dragged == s.id
+                        val closeByMouse by rememberUpdatedState {
+                            frozen = width
+                            close(s.id)
+                        }
+                        Row(
+                            Modifier
+                                .testTag("tab")
+                                .zIndex(if (lifted) 1f else 0f)
+                                .graphicsLayer { translationX = if (lifted) dragOffset else 0f }
+                                .width(width)
+                                .height(28.dp)
+                                .clip(RoundedCornerShape(6.dp))
+                                .then(if (on || lifted) Modifier.background(Palette.track) else Modifier.hoverFill())
+                                .semantics {
+                                    role = Role.Tab
+                                    selected = on
+                                    onClick { select(s.id); true }
+                                }
+                                .pointerInput(s.id, step) {
+                                    awaitEachGesture {
+                                        // A press of any button, and not one the x took. (awaitFirstDown
+                                        // misses the middle button: it is not a "down" to it.)
+                                        val first = awaitPointerEvent()
+                                        if (first.type != PointerEventType.Press) return@awaitEachGesture
+                                        val down = first.changes.firstOrNull { !it.isConsumed } ?: return@awaitEachGesture
+                                        val buttons = first.buttons
+                                        if (buttons.isTertiaryPressed) {
+                                            down.consume()
+                                            closeByMouse()
+                                            return@awaitEachGesture
+                                        }
+                                        if (!buttons.isPrimaryPressed) return@awaitEachGesture
+                                        // Taken here, so the bar under it does not move the window.
+                                        down.consume()
+                                        select(s.id)
+                                        var moved = 0f
+                                        var at = order.indexOf(s.id)
+                                        while (true) {
+                                            val change = awaitPointerEvent().changes.firstOrNull { it.id == down.id } ?: break
+                                            if (!change.pressed) break
+                                            moved += change.positionChange().x
+                                            change.consume()
+                                            if (dragged == null && kotlin.math.abs(moved) < viewConfiguration.touchSlop) continue
+                                            dragged = s.id
+                                            var offset = moved
+                                            // Past half the next tab, it changes places with it.
+                                            while (offset > step / 2 && at < order.size - 1) {
+                                                at++
+                                                moved -= step
+                                                offset -= step
+                                                move(s.id, at)
+                                            }
+                                            while (offset < -step / 2 && at > 0) {
+                                                at--
+                                                moved += step
+                                                offset += step
+                                                move(s.id, at)
+                                            }
+                                            dragOffset = offset
+                                        }
+                                        dragged = null
+                                        dragOffset = 0f
+                                    }
+                                }
+                                .padding(start = 10.dp, end = 4.dp),
+                            verticalAlignment = Alignment.CenterVertically,
+                        ) {
+                            StatusDot(working = s.working, error = s.status == "error", modifier = Modifier.size(7.dp))
+                            Spacer(Modifier.width(7.dp))
+                            Text(
+                                s.title.ifBlank { "Untitled chat" },
+                                style = Type.small.copy(color = if (on) Palette.text else Palette.muted),
+                                maxLines = 1,
+                                overflow = TextOverflow.Ellipsis,
+                                modifier = Modifier.weight(1f),
+                            )
+                            if (width >= TAB_ROOMY) Engines.tag(s)?.let { Spacer(Modifier.width(5.dp)); me.jagajaga.persist.ui.Badge(it, Palette.accent) }
+                            if (on || width >= TAB_ROOMY) {
+                                Spacer(Modifier.width(3.dp))
+                                Box(Modifier.size(18.dp).clip(RoundedCornerShape(4.dp)).hoverFill().clickable { closeByMouse() }, contentAlignment = Alignment.Center) {
+                                    Icon(Icons.Filled.Close, contentDescription = "Close tab", tint = Palette.muted, modifier = Modifier.size(12.dp))
+                                }
+                            } else {
+                                Spacer(Modifier.width(6.dp))
+                            }
+                        }
                     }
+                }
+                Spacer(Modifier.width(TAB_GAP))
+                Box(
+                    Modifier.testTag("new-tab").size(NEW_TAB).clip(RoundedCornerShape(6.dp)).hoverFill().clickable(onClickLabel = "New chat", onClick = onNew),
+                    contentAlignment = Alignment.Center,
+                ) {
+                    Icon(Icons.Filled.Add, contentDescription = "New chat", tint = Palette.muted, modifier = Modifier.size(16.dp))
                 }
             }
         }
     }
 }
+
+/** Firefox's: tabs share the bar between these widths. */
+internal val TAB_MIN = 76.dp
+internal val TAB_MAX = 225.dp
+private val TAB_GAP = 2.dp
+/** From this width a tab has room for its x and its Gemini mark; narrower, only the tab in view has the x. */
+internal val TAB_ROOMY = 120.dp
+private val NEW_TAB = 28.dp
 
 /** Under the tabs: where the chat works, and the chat or its tasks. */
 @Composable

@@ -26,6 +26,10 @@ import me.jagajaga.persist.ui.list.Tabs
 class TabKeys {
     var close: () -> Unit = {}
     var step: (Int) -> Unit = {}
+    /** Cmd+1 to Cmd+9: that tab, 9 the last. */
+    var pick: (Int) -> Unit = {}
+    /** Cmd+Shift+T: the last tab closed, back where it was. */
+    var reopen: () -> Unit = {}
 }
 
 /**
@@ -74,6 +78,7 @@ fun ChatPager(
     }
 
     fun close(id: String) {
+        store.tabClosed(id, ids.indexOf(id))
         val (left, next) = Tabs.close(ids, id, current)
         store.setTabs(left)
         if (next == null) onBack() else current = next
@@ -85,6 +90,13 @@ fun ChatPager(
     androidx.compose.runtime.SideEffect {
         keys.close = { close(current) }
         keys.step = { by -> if (ids.size > 1) current = ids[(ids.indexOf(current) + by).mod(ids.size)] }
+        keys.pick = { n -> Tabs.pick(ids, n)?.let { current = it } }
+        keys.reopen = {
+            store.reopenTab()?.let { (id, at) ->
+                store.setTabs(Tabs.reopen(ids, id, at))
+                current = id
+            }
+        }
     }
     DisposableEffect(Unit) {
         onTabs(keys)
@@ -133,6 +145,7 @@ fun ChatPager(
         strip = ids.mapNotNull { id -> sessions.firstOrNull { it.id == id } },
         onSelect = { id -> ids.indexOf(id).takeIf { it >= 0 }?.let { if (Form.desktop) current = ids[it] else scope.launch { pager.animateScrollToPage(it) } } },
         onCloseTab = ::close,
+        onMoveTab = { id, to -> store.setTabs(Tabs.move(ids, id, to)) },
         onMove = onMove,
         banner = banner,
     ) {

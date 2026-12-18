@@ -198,6 +198,25 @@ class Store(
     /** The chats you have open as tabs, in the order you opened them. */
     val tabs: StateFlow<List<String>> = _tabs
 
+    /** Tabs closed in this run, latest last, with where each was: what Cmd+Shift+T brings back. */
+    private val closedTabs = ArrayDeque<Pair<String, Int>>()
+
+    fun tabClosed(id: String, at: Int) {
+        closedTabs.removeAll { it.first == id }
+        closedTabs.addLast(id to at)
+        while (closedTabs.size > 25) closedTabs.removeFirst()
+    }
+
+    /** The last tab closed whose chat still exists, taken off the list. */
+    fun reopenTab(): Pair<String, Int>? {
+        val known = sessions.value.map { it.id }.toSet()
+        while (closedTabs.isNotEmpty()) {
+            val last = closedTabs.removeLast()
+            if (known.isEmpty() || last.first in known) return last
+        }
+        return null
+    }
+
     fun setTabs(ids: List<String>) {
         _tabs.value = ids
         save("tabs.json", ListSerializer(String.serializer()), ids)
@@ -370,7 +389,13 @@ class Store(
      * link is down -- the next connect starts over from the same place.
      */
     /** What the queue is doing, for the banner: trying now, and how the last try went. */
-    data class SendStatus(val trying: Boolean = false, val lastTryAt: Long = 0, val lastError: String? = null)
+    data class SendStatus(
+        val trying: Boolean = false,
+        val lastTryAt: Long = 0,
+        val lastError: String? = null,
+        /** The server turned the upload away for want of a sign-in: signing in again is the fix, not waiting. */
+        val signedOut: Boolean = false,
+    )
 
     private val _sendStatus = MutableStateFlow(SendStatus())
     val sendStatus: StateFlow<SendStatus> = _sendStatus
@@ -390,7 +415,7 @@ class Store(
         // send is shown in the banner, and the queue is tried again.
         val error = runCatching { flushQueue() }.exceptionOrNull()
         if (error is kotlinx.coroutines.CancellationException) throw error
-        _sendStatus.value = SendStatus(trying = false, lastTryAt = System.currentTimeMillis(), lastError = error?.let { describe(it) } ?: lastSendError)
+        _sendStatus.value = SendStatus(trying = false, lastTryAt = System.currentTimeMillis(), lastError = error?.let { describe(it) } ?: lastSendError, signedOut = error is me.jagajaga.persist.net.NeedsLoginException || lastSendSignedOut)
         if (error != null) scheduleRetry()
     }
 
@@ -398,10 +423,14 @@ class Store(
     @Volatile
     private var lastSendError: String? = null
 
+    @Volatile
+    private var lastSendSignedOut = false
+
     private fun describe(e: Throwable): String = (e.message ?: e.javaClass.simpleName).take(160)
 
     private suspend fun flushQueue() = flushLock.withLock {
         lastSendError = null
+        lastSendSignedOut = false
         // Chats with a message that did not go: their later messages wait
         // behind it, so a chat never receives them out of order. Other chats
         // are not held up by it.
@@ -437,6 +466,7 @@ class Store(
                 // An answer lost, an upload stalled: sending again is safe, the
                 // server records a message id once. Again shortly.
                 lastSendError = describe(e)
+                if (e is me.jagajaga.persist.net.NeedsLoginException) lastSendSignedOut = true
                 heldBack += message.sessionId
                 tryAgain = true
             }
