@@ -27,6 +27,7 @@ import androidx.compose.ui.input.key.KeyShortcut
 import androidx.compose.ui.input.key.isMetaPressed
 import androidx.compose.ui.input.key.isShiftPressed
 import androidx.compose.ui.input.key.isCtrlPressed
+import androidx.compose.ui.input.key.isAltPressed
 import androidx.compose.ui.input.key.key
 import androidx.compose.ui.input.key.type
 import androidx.compose.ui.text.font.FontWeight
@@ -179,10 +180,11 @@ private fun screens(): List<Rectangle> = runCatching {
 @Composable
 private fun FrameWindowScope.AppMenus(c: Container, onClose: () -> Unit, onQuit: () -> Unit, onUpdates: () -> Unit) {
     val mac = DesktopPaths().isMac
-    fun shortcut(key: Key, shift: Boolean = false) = KeyShortcut(key, meta = mac, ctrl = !mac, shift = shift)
+    fun shortcut(key: Key, shift: Boolean = false, alt: Boolean = false) = KeyShortcut(key, meta = mac, ctrl = !mac, shift = shift, alt = alt)
     MenuBar {
         Menu("File") {
             Item("New Chat", shortcut = shortcut(Key.N), onClick = { c.commands.tryEmit(AppCommand.NewChat) })
+            Item("Import a Session…", onClick = { c.commands.tryEmit(AppCommand.Import) })
             Separator()
             Item("Close", shortcut = shortcut(Key.W), onClick = onClose)
             Separator()
@@ -205,9 +207,10 @@ private fun FrameWindowScope.AppMenus(c: Container, onClose: () -> Unit, onQuit:
         Menu("View") {
             Item("Show or Hide Sidebar", shortcut = shortcut(Key.B), onClick = { c.commands.tryEmit(AppCommand.ToggleSidebar) })
             Separator()
-            Item("Feed", shortcut = shortcut(Key.One), onClick = { c.commands.tryEmit(AppCommand.Feed) })
-            Item("Files", shortcut = shortcut(Key.Two), onClick = { c.commands.tryEmit(AppCommand.Files) })
-            Item("Server", shortcut = shortcut(Key.Three), onClick = { c.commands.tryEmit(AppCommand.Server) })
+            // Cmd+1 to Cmd+9 are the tabs', as in a browser; these take Option too.
+            Item("Feed", shortcut = shortcut(Key.One, alt = true), onClick = { c.commands.tryEmit(AppCommand.Feed) })
+            Item("Files", shortcut = shortcut(Key.Two, alt = true), onClick = { c.commands.tryEmit(AppCommand.Files) })
+            Item("Server", shortcut = shortcut(Key.Three, alt = true), onClick = { c.commands.tryEmit(AppCommand.Server) })
             Separator()
             for (choice in ThemeChoice.entries) {
                 RadioButtonItem(choice.label, selected = Palette.theme == choice, onClick = {
@@ -221,6 +224,7 @@ private fun FrameWindowScope.AppMenus(c: Container, onClose: () -> Unit, onQuit:
             Separator()
             Item("Next Chat", shortcut = shortcut(Key.RightBracket, shift = true), onClick = { c.commands.tryEmit(AppCommand.NextChat) })
             Item("Previous Chat", shortcut = shortcut(Key.LeftBracket, shift = true), onClick = { c.commands.tryEmit(AppCommand.PreviousChat) })
+            Item("Reopen Closed Chat", shortcut = shortcut(Key.T, shift = true), onClick = { c.commands.tryEmit(AppCommand.ReopenChat) })
         }
         Menu("Window") {
             Item("Minimize", shortcut = shortcut(Key.M), onClick = { window.isMinimized = true })
@@ -259,12 +263,37 @@ private fun AboutWindow(onClose: () -> Unit) {
 
 /** Keys the whole window answers: Escape and Cmd+[ go back. */
 object Keys {
+    private val mac by lazy { DesktopPaths().isMac }
+
+    /** The tab Cmd+1 to Cmd+9 picks (Ctrl off a Mac); null for any other key. */
+    fun tabKey(event: androidx.compose.ui.input.key.KeyEvent): AppCommand? {
+        val command = if (mac) event.isMetaPressed && !event.isCtrlPressed else event.isCtrlPressed && !event.isMetaPressed
+        if (!command || event.isShiftPressed || event.isAltPressed) return null
+        return when (event.key) {
+            Key.One -> AppCommand.Tab1
+            Key.Two -> AppCommand.Tab2
+            Key.Three -> AppCommand.Tab3
+            Key.Four -> AppCommand.Tab4
+            Key.Five -> AppCommand.Tab5
+            Key.Six -> AppCommand.Tab6
+            Key.Seven -> AppCommand.Tab7
+            Key.Eight -> AppCommand.Tab8
+            Key.Nine -> AppCommand.LastTab
+            else -> null
+        }
+    }
+
     fun onWindowKey(event: androidx.compose.ui.input.key.KeyEvent, c: Container): Boolean {
         EditKeys.seen(event)
         if (event.type != KeyEventType.KeyDown) return false
         // Ctrl+Tab walks the tabs, as everywhere; a menu item can't have it.
         if (event.key == Key.Tab && event.isCtrlPressed) {
             c.commands.tryEmit(if (event.isShiftPressed) AppCommand.PreviousChat else AppCommand.NextChat)
+            return true
+        }
+        // Cmd+1 to Cmd+9 pick a tab, as in a browser: nine menu items would only clutter the menu.
+        tabKey(event)?.let {
+            c.commands.tryEmit(it)
             return true
         }
         val back = event.key == Key.Escape || (event.key == Key.LeftBracket && !event.isShiftPressed && (event.isMetaPressed || event.isCtrlPressed))

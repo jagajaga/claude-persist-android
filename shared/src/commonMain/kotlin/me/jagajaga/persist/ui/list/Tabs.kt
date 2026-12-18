@@ -33,4 +33,29 @@ object Tabs {
     /** Chats deleted elsewhere drop out. */
     fun existing(tabs: List<String>, known: Set<String>): List<String> =
         if (known.isEmpty()) tabs else tabs.filter { it in known }
+
+    /** [id] moved to place [to], as a dragged tab lands. */
+    fun move(tabs: List<String>, id: String, to: Int): List<String> {
+        if (id !in tabs) return tabs
+        val rest = tabs - id
+        return rest.toMutableList().apply { add(to.coerceIn(0, rest.size), id) }
+    }
+
+    /** Cmd+1 to Cmd+8 pick that tab, Cmd+9 the last, however many there are -- as in a browser. */
+    fun pick(tabs: List<String>, n: Int): String? = if (n == 9) tabs.lastOrNull() else tabs.getOrNull(n - 1)
+
+    /** A closed tab back where it was, or on the end if the strip is shorter now. */
+    fun reopen(tabs: List<String>, id: String, at: Int): List<String> =
+        if (id in tabs) tabs else tabs.toMutableList().apply { add(at.coerceIn(0, size), id) }
+
+    /**
+     * How wide each tab is, as in Firefox: all the same, sharing the room
+     * there is, never wider than [max]; below [min] they stop shrinking and
+     * the strip scrolls instead. [gap] is the space between two tabs.
+     */
+    fun width(room: Float, count: Int, min: Float, max: Float, gap: Float): Float {
+        if (count <= 0) return max
+        val share = (room - gap * (count - 1)) / count
+        return share.coerceIn(min, max)
+    }
 }

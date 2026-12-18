@@ -142,7 +142,22 @@ class Container(
 }
 
 /** Asked of the screens from outside them: the menu bar, a keyboard shortcut. */
-enum class AppCommand { NewChat, Settings, CloseChat, Back, SignIn, ToggleSidebar, Search, NextChat, PreviousChat, Feed, Files, Server }
+enum class AppCommand {
+    NewChat, Settings, Import, CloseChat, Back, SignIn, ToggleSidebar, Search, NextChat, PreviousChat, Feed, Files, Server,
+    /** The last chat tab closed, back. */
+    ReopenChat,
+    /** Cmd+1 to Cmd+8: that tab. */
+    Tab1, Tab2, Tab3, Tab4, Tab5, Tab6, Tab7, Tab8,
+    /** Cmd+9: the last tab. */
+    LastTab,
+    ;
+
+    /** Which tab a Tab command picks, 1 to 9 (9 the last); null for the others. */
+    val tab: Int? get() = when (this) {
+        Tab1 -> 1; Tab2 -> 2; Tab3 -> 3; Tab4 -> 4; Tab5 -> 5; Tab6 -> 6; Tab7 -> 7; Tab8 -> 8; LastTab -> 9
+        else -> null
+    }
+}
 
 private const val BACKGROUND_GRACE_MS = 30_000L
 private const val SEND_GRACE_MS = 5 * 60_000L

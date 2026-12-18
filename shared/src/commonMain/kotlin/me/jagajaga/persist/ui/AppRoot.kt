@@ -172,6 +172,7 @@ private fun App(c: Container, onNothingToClose: () -> Unit) {
             when (command) {
                 AppCommand.NewChat -> if (at != "new") chats.go("new")
                 AppCommand.Settings -> if (at != "settings") chats.go("settings")
+                AppCommand.Import -> if (at != "import") chats.go("import")
                 AppCommand.Feed -> if (at != "feed") chats.go("feed")
                 AppCommand.Files -> if (at != "files") chats.go("files")
                 AppCommand.Server -> if (at != "server") chats.go("server")
@@ -186,6 +187,13 @@ private fun App(c: Container, onNothingToClose: () -> Unit) {
                 }
                 AppCommand.Back -> if (at != "main") nav.popBackStack()
                 AppCommand.SignIn -> if (at != "login") nav.navigate("login")
+                AppCommand.ReopenChat -> {
+                    val tabs = chats.tabs
+                    if (at == "main" && tabs != null) tabs.reopen() else c.store.reopenTab()?.let { chats.open(it.first) }
+                }
+                AppCommand.Tab1, AppCommand.Tab2, AppCommand.Tab3, AppCommand.Tab4, AppCommand.Tab5,
+                AppCommand.Tab6, AppCommand.Tab7, AppCommand.Tab8, AppCommand.LastTab ->
+                    if (at == "main") chats.tabs?.pick?.invoke(command.tab ?: 1)
             }
         }
     }
@@ -314,6 +322,8 @@ private fun Screens(c: Container, nav: NavHostController, chats: ChatNav, banner
             composable("login") {
                 c.platform.LoginScreen(c.settings.baseUrl) {
                     c.gateway.reconnectNow()
+                    // What waited for the sign-in goes now, not at the next retry.
+                    c.store.sendNow()
                     nav.popBackStack()
                 }
             }
