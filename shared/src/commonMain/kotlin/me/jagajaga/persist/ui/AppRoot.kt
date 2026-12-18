@@ -584,36 +584,77 @@ private fun AccountsSection(c: Container) {
     Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
         Text("Claude accounts", style = Type.small.copy(fontWeight = FontWeight.SemiBold))
         if (accounts.isEmpty()) Text("Loading…", style = Type.tiny)
-        for (a in accounts) {
+        for ((i, a) in accounts.withIndex()) {
             val dead = !a.signedIn || a.loginExpired
-            Row(verticalAlignment = Alignment.CenterVertically) {
-                Column(Modifier.weight(1f)) {
-                    Text(a.name + if (a.active) " · in use" else "", style = Type.body)
-                    a.email?.let { Text(it, style = Type.small.copy(color = Palette.muted), maxLines = 1, overflow = androidx.compose.ui.text.style.TextOverflow.Ellipsis) }
-                    // Its limits: each window's use and when it resets; a used-up one in red.
-                    for (line in me.jagajaga.persist.ui.chat.Options.limitLines(a, System.currentTimeMillis())) {
+            // A little more room between accounts than within one, so each reads as its own.
+            Column(Modifier.padding(top = if (i > 0) 8.dp else 0.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
+                Row(verticalAlignment = Alignment.CenterVertically) {
+                    Column(Modifier.weight(1f)) {
+                        Text(a.name + if (a.active) " · in use" else "", style = Type.body)
+                        a.email?.let { Text(it, style = Type.small.copy(color = Palette.muted), maxLines = 1, overflow = androidx.compose.ui.text.style.TextOverflow.Ellipsis) }
+                        // Its limits: each window's use and when it resets; a used-up one in red.
+                        for (line in me.jagajaga.persist.ui.chat.Options.limitLines(a, System.currentTimeMillis())) {
+                            Text(
+                                "${line.label} ${line.percent}%" + (line.resets?.let { " · $it" } ?: ""),
+                                style = Type.tiny.copy(color = if (line.full) Palette.error else Palette.muted),
+                            )
+                        }
                         Text(
-                            "${line.label} ${line.percent}%" + (line.resets?.let { " · $it" } ?: ""),
-                            style = Type.tiny.copy(color = if (line.full) Palette.error else Palette.muted),
+                            when {
+                                !a.signedIn -> "Not signed in"
+                                a.loginExpired -> "Login expired"
+                                else -> "Signed in"
+                            },
+                            style = Type.tiny.copy(color = if (dead) Palette.error else Palette.muted),
                         )
                     }
-                    Text(
-                        when {
-                            !a.signedIn -> "Not signed in"
-                            a.loginExpired -> "Login expired"
-                            else -> "Signed in"
-                        },
-                        style = Type.tiny.copy(color = if (dead) Palette.error else Palette.muted),
-                    )
+                    if (dead) TextButton(onClick = { signIn = nameOf(a) }) { Text("Sign in again") }
+                    TextButton(onClick = { token = nameOf(a) }) { Text("Token for a bot") }
                 }
-                if (dead) TextButton(onClick = { signIn = nameOf(a) }) { Text("Sign in again") }
-                TextButton(onClick = { token = nameOf(a) }) { Text("Token for a bot") }
+                AccountReserve(c.store, a)
             }
         }
         Text("Signing in again or making a token leaves the account in use as it is, so running chats keep going.", style = Type.tiny)
     }
     signIn?.let { name -> me.jagajaga.persist.ui.chat.SignInDialog(c.store, onDone = { signIn = null; refreshAfter = true }, account = name) }
     token?.let { name -> me.jagajaga.persist.ui.chat.SignInDialog(c.store, onDone = { token = null }, account = name, forToken = true) }
+}
+
+/**
+ * How much of one Claude account's limits to leave unused, so it is not used
+ * up to the point of being blocked. The choice shows at once; a refusal from
+ * the server puts the old one back and says why.
+ */
+@Composable
+fun AccountReserve(store: me.jagajaga.persist.data.Store, account: me.jagajaga.persist.data.AccountInfo) {
+    val scope = rememberCoroutineScope()
+    var asked by remember(account.configDir) { mutableStateOf<Int?>(null) }
+    var error by remember(account.configDir) { mutableStateOf<String?>(null) }
+    val shown = asked ?: account.reservePercent
+    val choices = me.jagajaga.persist.ui.chat.Options.reserveChoices(shown)
+    Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
+        Text("Keep in reserve", style = Type.small.copy(color = Palette.text))
+        Segmented(
+            options = choices.map { "$it%" },
+            selected = choices.indexOf(shown),
+            onSelect = { i ->
+                val percent = choices[i]
+                if (percent != shown) {
+                    asked = percent
+                    error = null
+                    scope.launch {
+                        runCatching { store.setAccountReserve(account.configDir, percent) }
+                            .onFailure { error = "Not saved: ${it.message ?: "the server refused"}" }
+                        asked = null
+                    }
+                }
+            },
+        )
+        Text(
+            error ?: me.jagajaga.persist.ui.chat.Options.reserveHint(shown),
+            style = Type.tiny.copy(color = if (error != null) Palette.error else Palette.muted),
+        )
+    }
 }
 
 /**

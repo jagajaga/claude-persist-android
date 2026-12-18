@@ -122,4 +122,19 @@ class OptionsTest {
         org.junit.Assert.assertEquals("default", Options.chatAccount(chat("default", null), accounts)?.name)
         org.junit.Assert.assertEquals("an older server", "default", Options.chatAccount(chat(null, null), accounts)?.name)
     }
+
+    @Test
+    fun `the reserve choices keep a share the server holds that is not among them`() {
+        assertEquals(listOf(0, 10, 20, 30, 50), Options.reserveChoices(20))
+        assertEquals(listOf(0, 10, 20, 30, 40, 50), Options.reserveChoices(40))
+        assertEquals("Stops using this account at 80% and moves chats to another.", Options.reserveHint(20))
+        assertEquals("Off: this account is used up to its limit.", Options.reserveHint(0))
+    }
+
+    @Test
+    fun `an account from an older server keeps nothing in reserve`() {
+        val json = kotlinx.serialization.json.Json { ignoreUnknownKeys = true }
+        assertEquals(0, json.decodeFromString(AccountInfo.serializer(), """{"name":"a"}""").reservePercent)
+        assertEquals(30, json.decodeFromString(AccountInfo.serializer(), """{"name":"a","reservePercent":30}""").reservePercent)
+    }
 }
