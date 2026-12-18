@@ -203,6 +203,35 @@ class TabStripTest {
     }
 
     @Test
+    fun `closing another tab with its x leaves you on the tab you were on`() {
+        val app = app(4, 1000)
+        assertEquals(0, selected())
+        // Wide enough for an x on every tab: the third one's.
+        val xs = rule.onAllNodesWithContentDescription("Close tab")
+        assertEquals(4, xs.fetchSemanticsNodes().size)
+        xs[2].performMouseInput { click() }
+        frames(200)
+        assertEquals(listOf("c1", "c2", "c4"), app.container.store.tabs.value)
+        assertEquals("still on the first chat", 0, selected())
+        // And the x of the tab in view closes it and shows its neighbour.
+        rule.onAllNodesWithContentDescription("Close tab")[0].performMouseInput { click() }
+        frames(200)
+        assertEquals(listOf("c2", "c4"), app.container.store.tabs.value)
+        assertEquals("its right-hand neighbour is in view", 0, selected())
+    }
+
+    @Test
+    fun `closing tabs one after another never brings one back`() {
+        val app = app(5, 1000)
+        repeat(3) {
+            rule.onAllNodesWithContentDescription("Close tab")[1].performMouseInput { click() }
+            frames(50)
+        }
+        assertEquals(listOf("c1", "c5"), app.container.store.tabs.value)
+        assertEquals(2, tabs().size)
+    }
+
+    @Test
     fun `the last tab closed comes back where it was`() {
         val app = app(4, 1000)
         rule.onAllNodesWithTag("tab")[1].performMouseInput {
