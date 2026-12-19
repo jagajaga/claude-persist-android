@@ -258,9 +258,9 @@ private fun sidebarActions(c: Container, chats: ChatNav, window: DeskWindow, sco
     delete = { s -> scope.launch { runCatching { c.store.delete(s.id) } } },
 )
 
-/** Another chat in this one's folder: on Gemini too, when this one is. */
+/** Another chat in this one's folder, on the engine this one runs on. */
 private suspend fun newChatLike(c: Container, s: me.jagajaga.persist.data.SessionInfo, open: (String) -> Unit) {
-    runCatching { c.store.createSession(s.cwd, s.cwd.trimEnd('/').substringAfterLast('/') + "-", s.engine?.takeIf { it == Engines.GEMINI }) }
+    runCatching { c.store.createSession(s.cwd, s.cwd.trimEnd('/').substringAfterLast('/') + "-", Engines.of(s).takeIf { it != Engines.CLAUDE }) }
         .onSuccess { open(it.id) }
         .onFailure { c.platform.toast("Couldn't start a chat: ${it.message}", long = true) }
 }
@@ -424,10 +424,12 @@ private fun MainTabs(c: Container, nav: NavHostController, banner: @Composable (
                     val viewed by c.store.viewed.collectAsState()
                     val usage by c.store.usage.collectAsState()
                     val geminiModels by c.store.geminiModels.collectAsState()
+                    val codexModels by c.store.codexModels.collectAsState()
                     val scope = rememberCoroutineScope()
                     ChatListScreen(
                         sessions,
                         geminiModels = geminiModels,
+                        codexModels = codexModels,
                         onOpen = { chats.open(it.id) },
                         onNew = { nav.navigate("new") },
                         viewed = viewed,
@@ -466,13 +468,16 @@ private fun NewChat(c: Container, nav: NavHostController) {
     var folder by remember { mutableStateOf<String?>(null) }
     var title by remember { mutableStateOf("") }
     var error by remember { mutableStateOf<String?>(null) }
-    // Claude unless Gemini is picked; Gemini is offered only once Antigravity is signed in on the server.
+    // Claude unless another is picked; Gemini and Codex are offered only once signed in on the server.
     var engine by remember { mutableStateOf(Engines.CLAUDE) }
     val gemini by c.store.gemini.collectAsState()
     val geminiAccounts by c.store.geminiAccounts.collectAsState()
-    LaunchedEffect(Unit) { c.store.refreshGemini() }
-    val offerGemini = Engines.offerGemini(gemini, geminiAccounts)
-    val startOn = if (offerGemini && engine == Engines.GEMINI) Engines.GEMINI else null
+    val codex by c.store.codex.collectAsState()
+    val codexAccounts by c.store.codexAccounts.collectAsState()
+    LaunchedEffect(Unit) { c.store.refreshGemini(); c.store.refreshCodex() }
+    val engines = Engines.newChatEngines(Engines.offerGemini(gemini, geminiAccounts), Engines.offerCodex(codex, codexAccounts))
+    // A choice that is no longer on offer (signed out meanwhile) starts on Claude, as the server would.
+    val startOn = engine.takeIf { it != Engines.CLAUDE && it in engines }
     val scope = rememberCoroutineScope()
     val chosen = folder
     Column(Modifier.fillMaxSize().background(Palette.page)) {
@@ -482,17 +487,7 @@ private fun NewChat(c: Container, nav: NavHostController) {
             deep = chosen != null,
         )
         // Above both steps, so a folder made and started at once starts on the engine picked.
-        if (offerGemini) {
-            Row(
-                Modifier.padding(start = 16.dp, end = 16.dp, bottom = 8.dp),
-                horizontalArrangement = Arrangement.spacedBy(8.dp),
-                verticalAlignment = Alignment.CenterVertically,
-            ) {
-                Text("Runs on", style = Type.small)
-                me.jagajaga.persist.ui.Toggle("Claude", engine == Engines.CLAUDE) { engine = Engines.CLAUDE }
-                me.jagajaga.persist.ui.Toggle("Gemini", engine == Engines.GEMINI) { engine = Engines.GEMINI }
-            }
-        }
+        EnginePicker(engines, startOn ?: Engines.CLAUDE) { engine = it }
         if (chosen == null) {
             // Named after its folder to start with, as the panel does: "blooper2.0-".
             FilesScreen(
@@ -534,6 +529,23 @@ private fun NewChat(c: Container, nav: NavHostController) {
     }
 }
 
+/**
+ * "Runs on  Claude  Gemini  Codex": the engines a new chat can start on, the
+ * picked one filled. Nothing at all when Claude is the only one.
+ */
+@Composable
+fun EnginePicker(engines: List<String>, picked: String, onPick: (String) -> Unit) {
+    if (engines.size < 2) return
+    Row(
+        Modifier.padding(start = 16.dp, end = 16.dp, bottom = 8.dp),
+        horizontalArrangement = Arrangement.spacedBy(8.dp),
+        verticalAlignment = Alignment.CenterVertically,
+    ) {
+        Text("Runs on", style = Type.small)
+        for (e in engines) me.jagajaga.persist.ui.Toggle(Engines.name(e), picked == e) { onPick(e) }
+    }
+}
+
 @Composable
 private fun SettingsScreen(c: Container, nav: NavHostController) {
     val scroll = androidx.compose.foundation.rememberScrollState()
@@ -558,6 +570,7 @@ private fun SettingsScreen(c: Container, nav: NavHostController) {
         NotifySection(c)
         AccountsSection(c)
         GeminiSection(c)
+        CodexSection(c)
         c.platform.UpdateSection(c)
         OutlinedButton(onClick = {
             c.platform.logOut()
@@ -627,22 +640,33 @@ private fun AccountsSection(c: Container) {
  * the server puts the old one back and says why.
  */
 @Composable
-fun AccountReserve(store: me.jagajaga.persist.data.Store, account: me.jagajaga.persist.data.AccountInfo) {
+fun AccountReserve(store: me.jagajaga.persist.data.Store, account: me.jagajaga.persist.data.AccountInfo) =
+    ReserveRow(account.configDir, account.reservePercent) { store.setAccountReserve(account.configDir, it) }
+
+/** The same row for a Codex account: Codex keeps its own reserve per ChatGPT login. */
+@Composable
+fun CodexAccountReserve(store: me.jagajaga.persist.data.Store, account: me.jagajaga.persist.data.CodexAccountInfo) =
+    ReserveRow(account.configDir, account.reservePercent) { store.setCodexAccountReserve(account.configDir, it) }
+
+/** "Keep in reserve" for the account at [configDir], holding [reservePercent]; [ask] sends a new share to the server. */
+@Composable
+private fun ReserveRow(configDir: String?, reservePercent: Int, ask: suspend (Int) -> Unit) {
     val scope = rememberCoroutineScope()
-    var asked by remember(account.configDir) { mutableStateOf<Int?>(null) }
-    var error by remember(account.configDir) { mutableStateOf<String?>(null) }
-    val shown = asked ?: account.reservePercent
+    val send by androidx.compose.runtime.rememberUpdatedState(ask)
+    var asked by remember(configDir) { mutableStateOf<Int?>(null) }
+    var error by remember(configDir) { mutableStateOf<String?>(null) }
+    val shown = asked ?: reservePercent
     val presets = me.jagajaga.persist.ui.chat.Options.RESERVE_PRESETS
     // Custom is open while chosen, or while the share is one of no preset.
-    var customOpen by remember(account.configDir) { mutableStateOf(false) }
+    var customOpen by remember(configDir) { mutableStateOf(false) }
     val custom = customOpen || shown !in presets
-    var typed by remember(account.configDir) { mutableStateOf(if (shown in presets) "" else "$shown") }
+    var typed by remember(configDir) { mutableStateOf(if (shown in presets) "" else "$shown") }
     fun save(percent: Int) {
         if (percent == shown) return
         asked = percent
         error = null
         scope.launch {
-            runCatching { store.setAccountReserve(account.configDir, percent) }
+            runCatching { send(percent) }
                 .onFailure { error = "Not saved: ${it.message ?: "the server refused"}" }
             asked = null
         }
@@ -761,6 +785,121 @@ private fun GeminiSection(c: Container) {
     }
     if (addAccount) {
         me.jagajaga.persist.ui.chat.GeminiSignInDialog(c.store, onDone = { addAccount = false; refreshAfter = true })
+    }
+}
+
+/**
+ * Codex, signed in with ChatGPT: every account with its plan, limits and
+ * reserve; adding one or signing one in again by device code; which one new
+ * chats use. When the server has Codex but not its binary, a way to install it.
+ */
+@Composable
+fun CodexSection(c: Container) {
+    val status by c.store.codex.collectAsState()
+    val accounts by c.store.codexAccounts.collectAsState()
+    val sessions by c.store.sessions.collectAsState()
+    val scope = rememberCoroutineScope()
+    var signInTarget by remember { mutableStateOf<String?>(null) }
+    var addAccount by remember { mutableStateOf(false) }
+    var switchTo by remember { mutableStateOf<me.jagajaga.persist.data.CodexAccountInfo?>(null) }
+    var installing by remember { mutableStateOf(false) }
+    var error by remember { mutableStateOf<String?>(null) }
+    var refreshAfter by remember { mutableStateOf(false) }
+    LaunchedEffect(refreshAfter) { if (refreshAfter) { c.store.refreshCodex(); refreshAfter = false } }
+    val s = status
+    if (s == null && accounts.isEmpty()) return
+    fun nameOf(a: me.jagajaga.persist.data.CodexAccountInfo) = if (a.configDir == null) "default" else a.name
+    Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
+        Text("Codex (ChatGPT)", style = Type.small.copy(fontWeight = FontWeight.SemiBold))
+        if (s?.installed == false) {
+            Text("Codex isn't installed on the server", style = Type.tiny.copy(color = Palette.error))
+            OutlinedButton(enabled = !installing, onClick = {
+                installing = true
+                error = null
+                scope.launch {
+                    runCatching { c.store.installCodex() }
+                        .onSuccess { if (!it.installed) error = "It didn't install. The server's log says why." }
+                        .onFailure { error = "Not installed: ${it.message ?: "the server refused"}" }
+                    installing = false
+                }
+            }) { Text(if (installing) "Installing…" else "Install Codex") }
+        } else {
+            val now = System.currentTimeMillis()
+            for ((i, a) in accounts.withIndex()) {
+                val dead = !a.signedIn || a.loginExpired
+                Column(Modifier.padding(top = if (i > 0) 8.dp else 0.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
+                    Row(verticalAlignment = Alignment.CenterVertically) {
+                        Column(Modifier.weight(1f)) {
+                            Text(a.name + if (a.active) " · in use" else "", style = Type.body)
+                            Engines.codexAccountDetail(a)?.let {
+                                Text(it, style = Type.small.copy(color = Palette.muted), maxLines = 1, overflow = androidx.compose.ui.text.style.TextOverflow.Ellipsis)
+                            }
+                            // Its limits, worded as Claude's: each window's use and when it resets; a used-up one in red.
+                            for (line in Engines.codexLimitLines(a, now)) {
+                                Text(
+                                    "${line.label} ${line.percent}%" + (line.resets?.let { " · $it" } ?: ""),
+                                    style = Type.tiny.copy(color = if (line.full) Palette.error else Palette.muted),
+                                )
+                            }
+                            Text(
+                                when {
+                                    !a.signedIn -> "Not signed in"
+                                    a.loginExpired -> "Login expired"
+                                    else -> "Signed in"
+                                },
+                                style = Type.tiny.copy(color = if (dead) Palette.error else Palette.muted),
+                            )
+                        }
+                        when {
+                            dead -> TextButton(onClick = { signInTarget = nameOf(a) }) { Text(if (!a.signedIn) "Sign in" else "Sign in again") }
+                            !a.active -> TextButton(onClick = { switchTo = a }) { Text("Use this one") }
+                        }
+                    }
+                    if (!dead) CodexAccountReserve(c.store, a)
+                }
+            }
+            // A server that answers Codex's status but lists no accounts: its one login, as the status tells it.
+            if (accounts.isEmpty() && s != null) {
+                Row(verticalAlignment = Alignment.CenterVertically) {
+                    Column(Modifier.weight(1f)) {
+                        listOfNotNull(s.email, Engines.codexPlan(s.plan)).takeIf { it.isNotEmpty() }?.let {
+                            Text(it.joinToString(" · "), style = Type.body, maxLines = 1, overflow = androidx.compose.ui.text.style.TextOverflow.Ellipsis)
+                        }
+                        for (line in Engines.codexLimitLines(s.limits, now)) {
+                            Text(
+                                "${line.label} ${line.percent}%" + (line.resets?.let { " · $it" } ?: ""),
+                                style = Type.tiny.copy(color = if (line.full) Palette.error else Palette.muted),
+                            )
+                        }
+                        Text(if (s.signedIn) "Signed in" else "Not signed in", style = Type.tiny.copy(color = if (s.signedIn) Palette.muted else Palette.error))
+                    }
+                    if (!s.signedIn) TextButton(onClick = { signInTarget = "default" }) { Text("Sign in to Codex") }
+                }
+            }
+            OutlinedButton(onClick = { addAccount = true }) { Text("Add ChatGPT account…") }
+        }
+        error?.let { Text(it, style = Type.tiny.copy(color = Palette.error)) }
+    }
+    signInTarget?.let { target ->
+        me.jagajaga.persist.ui.chat.CodexSignInDialog(c.store, account = target, onDone = { signInTarget = null; refreshAfter = true })
+    }
+    if (addAccount) {
+        me.jagajaga.persist.ui.chat.CodexSignInDialog(c.store, onDone = { addAccount = false; refreshAfter = true })
+    }
+    switchTo?.let { target ->
+        me.jagajaga.persist.ui.chat.AccountSwitchDialog(
+            targetName = target.name,
+            perChat = false,
+            isCurrentChatAccount = false,
+            sessionWorking = false,
+            busyCount = sessions.count { it.working && Engines.isCodex(it) },
+            onSwitchAll = {
+                switchTo = null
+                scope.launch { runCatching { c.store.setCodexAccount(target.configDir) }.onFailure { error = "Not switched: ${it.message ?: "the server refused"}" } }
+            },
+            onSwitchThisChat = {},
+            onDismiss = { switchTo = null },
+        )
     }
 }
 

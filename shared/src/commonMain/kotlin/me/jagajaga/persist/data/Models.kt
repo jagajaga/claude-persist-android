@@ -28,8 +28,12 @@ data class SessionInfo(
     val geminiAccount: String? = null,
     /** Its config dir; null for the default ~/.gemini. */
     val geminiAccountDir: String? = null,
+    /** The Codex account this chat runs on, by name. */
+    val codexAccount: String? = null,
+    /** Its CODEX_HOME; null for the default ~/.codex. */
+    val codexAccountDir: String? = null,
     val retryAt: Long? = null,
-    /** What runs its turns: "claude" or "gemini"; absent from older servers, which only run Claude. */
+    /** What runs its turns: "claude", "gemini" or "codex"; absent from older servers, which only run Claude. */
     val engine: String? = null,
 ) {
     /** The main agent is in a turn, which is what Stop stops. */
@@ -225,7 +229,7 @@ data class AccountInfo(
     val reservePercent: Int = 0,
 )
 
-/** One Gemini model as Antigravity lists it (EngineModel in protocol.ts). */
+/** One Gemini or Codex model as its engine lists it (EngineModel in protocol.ts). */
 @Serializable
 data class EngineModel(
     val value: String,
@@ -277,6 +281,58 @@ data class GeminiAccountInfo(
 fun geminiAccountsFromPush(json: kotlinx.serialization.json.Json, message: JsonObject): List<GeminiAccountInfo>? =
     message["accounts"]?.let {
         runCatching { json.decodeFromJsonElement(kotlinx.serialization.builtins.ListSerializer(GeminiAccountInfo.serializer()), it) }.getOrNull()
+    }
+
+/** One Codex usage window (CodexLimit in protocol.ts). Like Claude's windows, and unlike Gemini's quotas, it counts what is USED. */
+@Serializable
+data class CodexLimit(
+    /** "five_hour", "weekly", or "minutes_<n>" for any other window length. */
+    val window: String = "",
+    /** "5 hour limit", "Weekly limit". */
+    val label: String = "",
+    /** Percent used, 0..100. */
+    val usedPercent: Double = 0.0,
+    val resetsAt: Long? = null,
+)
+
+/** Codex on the server: installed, signed in, its limits (CodexStatus in protocol.ts). */
+@Serializable
+data class CodexStatus(
+    val installed: Boolean = false,
+    val signedIn: Boolean = false,
+    val email: String? = null,
+    /** The ChatGPT plan: "plus", "pro", "team", ... */
+    val plan: String? = null,
+    val limits: List<CodexLimit> = emptyList(),
+    val at: Long? = null,
+)
+
+@Serializable
+data class CodexAccountUsage(val limits: List<CodexLimit> = emptyList(), val at: Long = 0)
+
+/** A ChatGPT login the daemon can run Codex chats under (CodexAccountInfo in protocol.ts). */
+@Serializable
+data class CodexAccountInfo(
+    val name: String,
+    val configDir: String? = null,
+    val active: Boolean = false,
+    val signedIn: Boolean = false,
+    val loginExpired: Boolean = false,
+    val email: String? = null,
+    val plan: String? = null,
+    val lastUsage: CodexAccountUsage? = null,
+    /** As a Claude account's: stop using it at 100 minus this much used; 0 is off. */
+    val reservePercent: Int = 0,
+)
+
+/** A Codex sign-in under way: open [url] and enter [userCode]; a codexAccounts push says when it is done. */
+@Serializable
+data class CodexLogin(val loginId: String, val url: String, val userCode: String)
+
+/** The account list in a `codexAccounts` push; null when the message does not carry one. */
+fun codexAccountsFromPush(json: kotlinx.serialization.json.Json, message: JsonObject): List<CodexAccountInfo>? =
+    message["accounts"]?.let {
+        runCatching { json.decodeFromJsonElement(kotlinx.serialization.builtins.ListSerializer(CodexAccountInfo.serializer()), it) }.getOrNull()
     }
 
 @Serializable

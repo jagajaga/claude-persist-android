@@ -1,6 +1,11 @@
 package me.jagajaga.persist.ui.chat
 
 import kotlinx.serialization.json.Json
+import me.jagajaga.persist.data.CodexAccountInfo
+import me.jagajaga.persist.data.CodexAccountUsage
+import me.jagajaga.persist.data.CodexLimit
+import me.jagajaga.persist.data.CodexStatus
+import me.jagajaga.persist.data.codexAccountsFromPush
 import me.jagajaga.persist.data.EngineModel
 import me.jagajaga.persist.data.GeminiAccountInfo
 import me.jagajaga.persist.data.GeminiAccountUsage
@@ -243,5 +248,153 @@ class EnginesTest {
         assertEquals("7d 80% left", Engines.geminiAccountUsage(one, now))
         assertEquals("5h 0% left · ${Options.age(work.lastUsage!!.at, now)}", Engines.geminiAccountUsage(work, now))
         assertNull(Engines.geminiAccountUsage(work.copy(lastUsage = null), now))
+    }
+
+    // ---------------------------------------------------------- Codex
+
+    private val codexIn = CodexStatus(installed = true, signedIn = true, email = "me@example.com", plan = "plus")
+    private val codexOut = CodexStatus(installed = true, signedIn = false)
+    private val cdefault = CodexAccountInfo("default", null, active = true, signedIn = true, email = "me@example.com", plan = "plus",
+        lastUsage = CodexAccountUsage(listOf(CodexLimit("five_hour", "5 hour limit", 42.0), CodexLimit("weekly", "Weekly limit", 12.0)), now))
+    private val cwork = CodexAccountInfo("work", "/home/u/.codex-accounts/work", active = false, signedIn = true, email = "work@example.com", plan = "pro",
+        lastUsage = CodexAccountUsage(listOf(CodexLimit("five_hour", "5 hour limit", 100.0)), now - 2 * 3_600_000), reservePercent = 30)
+
+    @Test
+    fun `a Codex chat is marked Codex and named so everywhere`() {
+        val cx = json.decodeFromString(SessionInfo.serializer(), """{"id":"a","title":"t","cwd":"/x","engine":"codex","codexAccount":"work","codexAccountDir":"/w"}""")
+        assertEquals("codex", Engines.of(cx))
+        assertTrue(Engines.isCodex(cx))
+        assertFalse(Engines.isGemini(cx))
+        assertEquals("Codex", Engines.tag(cx))
+        assertEquals("work", cx.codexAccount)
+        assertEquals("Message Codex…", Engines.placeholder(cx, replying = false, oneLine = false))
+        assertEquals("Continue on Codex", Engines.continueLabel("codex"))
+        assertEquals("an engine this app does not know runs as Claude", "claude", Engines.of(chat("llama")))
+        assertNull(Engines.tag(chat("llama")))
+    }
+
+    @Test
+    fun `a new chat is offered Codex only once a ChatGPT account is signed in`() {
+        assertTrue(Engines.offerCodex(codexIn))
+        assertFalse(Engines.offerCodex(codexOut))
+        assertFalse("a server without Codex", Engines.offerCodex(null))
+        assertTrue(Engines.offerCodex(codexOut, listOf(cwork)))
+        assertFalse("an expired login is not signed in", Engines.offerCodex(codexOut, listOf(cwork.copy(loginExpired = true))))
+        assertEquals(listOf("claude"), Engines.newChatEngines(offerGemini = false, offerCodex = false))
+        assertEquals(listOf("claude", "codex"), Engines.newChatEngines(offerGemini = false, offerCodex = true))
+        assertEquals(listOf("claude", "gemini", "codex"), Engines.newChatEngines(offerGemini = true, offerCodex = true))
+    }
+
+    @Test
+    fun `the engine choice lists each engine the server has, Codex noting its fullest window`() {
+        val all = Engines.engineChoices(signedIn, emptyList(), chat("claude"), codexIn.copy(limits = listOf(CodexLimit("five_hour", "5 hour limit", 42.4))))
+        assertEquals(listOf("claude", "gemini", "codex"), all.map { it.value })
+        assertEquals("5h 42% used", all[2].note)
+        assertFalse(all[2].warn)
+        // A server with Codex but no Gemini lists no Gemini.
+        assertEquals(listOf("claude", "codex"), Engines.engineChoices(null, emptyList(), chat("claude"), codexIn).map { it.value })
+        val out = Engines.engineChoices(null, emptyList(), chat("claude"), codexOut)[1]
+        assertTrue(out.warn)
+        assertEquals("Codex — not signed in, see Settings", out.label)
+        assertEquals("Codex — not installed, see Settings", Engines.engineChoices(null, emptyList(), chat("claude"), CodexStatus(installed = false))[1].label)
+        // A Codex chat on a server that since lost Codex still has its way back.
+        assertEquals(listOf("claude", "codex"), Engines.engineChoices(null, emptyList(), chat("codex")).map { it.value })
+        // A used-up window is marked for the error colour; the chat's own account counts.
+        val moved = chat("codex").copy(codexAccount = "work", codexAccountDir = cwork.configDir)
+        val onWork = Engines.engineChoices(null, emptyList(), moved, codexIn, listOf(cdefault, cwork))[1]
+        assertEquals("5h 100% used", onWork.note)
+        assertTrue(onWork.empty)
+        assertFalse(Engines.engineChoices(null, emptyList(), chat("codex"), codexIn, listOf(cdefault, cwork))[1].empty)
+    }
+
+    @Test
+    fun `a Codex chat shows Codex's models, efforts and accounts, never Claude's`() {
+        val models = listOf(
+            EngineModel("gpt-5.5-codex", "GPT-5.5 Codex", listOf("low", "medium", "high", "xhigh")),
+            EngineModel("gpt-5.5-mini", "GPT-5.5 mini", emptyList()),
+        )
+        val cx = chat("codex")
+        assertEquals(
+            Engines.Sections(engine = true, effort = true, account = false, codexAccount = true),
+            Engines.sections(cx, null, codex = codexIn, codexModels = models, codexAccounts = listOf(cdefault, cwork)),
+        )
+        assertEquals(listOf("", "low", "medium", "high", "xhigh"), Engines.effortChoices(cx, models))
+        assertFalse("a model with no thinking levels has no Effort", Engines.sections(cx.copy(model = "gpt-5.5-mini"), null, codex = codexIn, codexModels = models).effort)
+        assertEquals(listOf("", "gpt-5.5-codex", "gpt-5.5-mini"), Engines.modelChoices(models, null, null).map { it.first })
+        assertEquals("GPT-5.5 Codex · high", Engines.pill(cx.copy(model = "gpt-5.5-codex", effort = "high"), emptyList(), emptyList(), models))
+        assertEquals("GPT-5.5 mini", Engines.listModel(cx.copy(activeModel = "gpt-5.5-mini"), emptyList(), models))
+        assertEquals("gpt-5.5-mini", Engines.listModel(cx.copy(activeModel = "gpt-5.5-mini"), models, emptyList()))
+        // A Claude chat on a server with Codex signed in: the engine choice, Claude's own account.
+        assertEquals(Engines.Sections(engine = true, effort = true, account = true), Engines.sections(chat("claude"), null, codex = codexIn, codexAccounts = listOf(cdefault)))
+    }
+
+    @Test
+    fun `a codexAccounts push carries its list under accounts`() {
+        val push = json.parseToJsonElement(
+            """{"kind":"codexAccounts","accounts":[{"name":"default","configDir":null,"active":true,"signedIn":true,"email":"me@example.com","plan":"plus",""" +
+                """"lastUsage":{"limits":[{"window":"five_hour","label":"5 hour limit","usedPercent":42,"resetsAt":null}],"at":5},"reservePercent":50},""" +
+                """{"name":"work","configDir":"/home/u/.codex-accounts/work","active":false,"signedIn":false,"lastUsage":null}]}""",
+        ).jsonObject
+        val list = codexAccountsFromPush(json, push)!!
+        assertEquals(listOf("default", "work"), list.map { it.name })
+        assertEquals(42.0, list[0].lastUsage!!.limits[0].usedPercent, 0.0)
+        assertEquals(50, list[0].reservePercent)
+        assertEquals(0, list[1].reservePercent)
+        assertNull(codexAccountsFromPush(json, json.parseToJsonElement("""{"kind":"codexAccounts"}""").jsonObject))
+    }
+
+    @Test
+    fun `Codex limits read as Claude's, counting what is used`() {
+        val limits = listOf(
+            CodexLimit("five_hour", "5 hour limit", 42.4, java.time.Instant.parse("2026-11-25T21:59:00Z").toEpochMilli()),
+            CodexLimit("weekly", "Weekly limit", 99.6, java.time.Instant.parse("2026-11-26T10:59:00Z").toEpochMilli()),
+            CodexLimit("minutes_90", "90 minute limit", 3.0, now - 1),
+        )
+        assertEquals(
+            listOf(
+                Options.LimitLine("5h", 42, "resets today 21:59", false),
+                Options.LimitLine("7d", 100, "resets tomorrow 10:59", true),
+                Options.LimitLine("90m", 3, null, false),
+            ),
+            Engines.codexLimitLines(limits, now, utc),
+        )
+        assertEquals("1d", Engines.codexWindowLabel(CodexLimit("minutes_1440")))
+        assertEquals("2h", Engines.codexWindowLabel(CodexLimit("minutes_120")))
+        assertEquals("Monthly", Engines.codexWindowLabel(CodexLimit("monthly", "Monthly")))
+        assertEquals("7d 100% used", Engines.codexTightest(limits))
+        assertTrue("99.6% rounds to full, as Settings shows it", Engines.codexExhausted(limits))
+        assertFalse(Engines.codexExhausted(limits.take(1)))
+        assertNull(Engines.codexTightest(emptyList()))
+    }
+
+    @Test
+    fun `a Codex account row names its login, plan and fullest window`() {
+        assertEquals("work", Engines.codexAccountLabel(cwork))
+        assertEquals("work — login expired, tap to sign in", Engines.codexAccountLabel(cwork.copy(loginExpired = true)))
+        assertEquals("work@example.com · ChatGPT Pro", Engines.codexAccountDetail(cwork))
+        assertEquals("ChatGPT Plus", Engines.codexAccountDetail(cdefault.copy(email = null)))
+        assertNull(Engines.codexAccountDetail(cdefault.copy(email = null, plan = " ")))
+        assertEquals("5h 42% used", Engines.codexAccountUsage(cdefault, now))
+        assertEquals("5h 100% used · ${Options.age(cwork.lastUsage!!.at, now)}", Engines.codexAccountUsage(cwork, now))
+        assertTrue(Engines.codexAccountExhausted(cwork))
+        assertEquals(cdefault, Engines.chatCodexAccount(chat("codex"), listOf(cdefault, cwork)))
+        assertEquals(cwork, Engines.chatCodexAccount(chat("codex").copy(codexAccount = "work", codexAccountDir = cwork.configDir), listOf(cdefault, cwork)))
+    }
+
+    @Test
+    fun `a device-code sign-in is done when the pushed accounts show it newly signed in`() {
+        val fresh = cwork.copy(signedIn = false, email = null, lastUsage = null)
+        val later = listOf(cdefault, cwork)
+        assertTrue(Engines.codexLoginDone("work", listOf(cdefault, fresh), later))
+        assertFalse("not yet signed in", Engines.codexLoginDone("work", listOf(cdefault, fresh), listOf(cdefault, fresh)))
+        assertFalse("another account signing in is not this one", Engines.codexLoginDone("work", listOf(cdefault.copy(signedIn = false), fresh), listOf(cdefault, fresh)))
+        // A new named account: absent before, there and signed in after.
+        assertTrue(Engines.codexLoginDone("work", listOf(cdefault), later))
+        // "default" is the account with no folder, whatever it is called.
+        assertTrue(Engines.codexLoginDone("default", listOf(cdefault.copy(loginExpired = true)), listOf(cdefault)))
+        assertTrue(Engines.codexLoginDone(null, listOf(cdefault.copy(signedIn = false)), listOf(cdefault)))
+        // Signing in again an account that still looks signed in: not done on the old login alone.
+        assertFalse(Engines.codexLoginDone("work", later, later))
+        assertFalse("an expired login is not done", Engines.codexLoginDone("work", listOf(fresh), listOf(cwork.copy(loginExpired = true))))
     }
 }

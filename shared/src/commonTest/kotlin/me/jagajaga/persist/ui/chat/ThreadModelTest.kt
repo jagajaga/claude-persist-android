@@ -354,4 +354,34 @@ class ThreadModelTest {
         val built = ThreadModel.build(listOf(ev("""{"type":"status","status":"error","detail":"retry at 2026-12-10T04:43:36.985Z"}""")), emptyList(), now, utc)
         assertEquals("retry today 04:43", (built.single() as ThreadItem.Notice).text)
     }
+
+    @Test
+    fun `a limit notice with action codex offers Codex, and codexSignin offers Codex's sign-in, not Claude's`() {
+        val items = ThreadModel.build(
+            listOf(
+                ev("""{"type":"status","status":"error","detail":"Every Claude account is at its limit","action":"codex"}"""),
+                ev("""{"type":"status","status":"error","detail":"Codex's login for work expired","action":"codexSignin","account":"work"}"""),
+                ev("""{"type":"status","status":"error","detail":"Codex is signed out","action":"codexSignin"}"""),
+                ev("""{"type":"status","status":"error","detail":"Codex is at its limit","action":"claude"}"""),
+            ),
+            emptyList(),
+        ).map { it as ThreadItem.Notice }
+        assertEquals(listOf("codex", null, null, "claude"), items.map { it.continueOn })
+        assertEquals(listOf(null, "work", "default", null), items.map { it.codexSignIn })
+        assertEquals("a Codex sign-in is not a Claude one", listOf<String?>(null, null, null, null), items.map { it.signIn })
+    }
+
+    @Test
+    fun `a wait is over once the chat moved to Codex`() {
+        val items = ThreadModel.build(
+            listOf(
+                ev("""{"type":"status","status":"error","detail":"Rate limit reached on every account. \"restart and continue\" will be sent automatically at 2026-12-10T04:43:36.985Z","action":"codex"}"""),
+                ev("""{"type":"status","status":"idle","detail":"Now on Codex."}"""),
+            ),
+            emptyList(), now, utc,
+        ).map { it as ThreadItem.Notice }
+        assertEquals(false, items[0].error)
+        assertEquals(null, items[0].continueOn)
+        assertTrue(items[0].text, items[0].text.endsWith(" Not waited for: the chat moved to Codex."))
+    }
 }

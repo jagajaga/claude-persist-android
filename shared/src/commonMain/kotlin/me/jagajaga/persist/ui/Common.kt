@@ -1,5 +1,7 @@
 package me.jagajaga.persist.ui
 
+import androidx.compose.ui.semantics.selected
+import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
@@ -108,7 +110,7 @@ fun ConnectionBanner(
     }
 }
 
-/** A word marking what kind of thing something is: "orphan" on a process, "Gemini" on a chat. */
+/** A word marking what kind of thing something is: "orphan" on a process, "Gemini" or "Codex" on a chat. */
 @Composable
 fun Badge(text: String, color: Color) {
     Text(
@@ -128,6 +130,7 @@ fun Toggle(text: String, on: Boolean, onClick: () -> Unit) {
             .background(if (on) Palette.button else Palette.surface, RoundedCornerShape(50))
             .border(1.dp, if (on) Palette.button else Palette.border, RoundedCornerShape(50))
             .clickable(onClick = onClick)
+            .semantics { selected = on }
             .padding(horizontal = 12.dp, vertical = 5.dp),
     )
 }

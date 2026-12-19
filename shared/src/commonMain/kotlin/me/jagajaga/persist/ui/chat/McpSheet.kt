@@ -229,7 +229,11 @@ private fun ColumnScope.ServerList(state: McpSheetState, actions: McpActions) {
         Column(Modifier.weight(1f)) {
             Text("MCP servers", style = Type.title.copy(fontWeight = FontWeight.SemiBold))
             val summary = when {
-                panel != null -> Mcp.summary(panel.servers) + if (panel.engine == "gemini") " · Antigravity" else ""
+                panel != null -> Mcp.summary(panel.servers) + when (panel.engine) {
+                    Engines.GEMINI -> " · Antigravity"
+                    Engines.CODEX -> " · Codex"
+                    else -> ""
+                }
                 state.loading -> "Loading…"
                 else -> null
             }
