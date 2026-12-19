@@ -27,7 +27,7 @@ import me.jagajaga.persist.ui.viewer.UpdateCheck
  * the link drops -- and Android's installer takes over.
  */
 @Composable
-internal fun AndroidUpdateSection(c: Container) {
+internal fun AndroidUpdateSection(c: Container, available: String? = null) {
     val context = LocalContext.current
     val scope = rememberCoroutineScope()
     val installed = remember {
@@ -35,13 +35,13 @@ internal fun AndroidUpdateSection(c: Container) {
     }
     var status by remember { mutableStateOf<String?>(null) }
     var busy by remember { mutableStateOf(false) }
-    var newer by remember { mutableStateOf<me.jagajaga.persist.data.AppRelease?>(null) }
+    var newer by remember(available) { mutableStateOf(available) }
 
-    fun install(release: me.jagajaga.persist.data.AppRelease) {
+    fun install(version: String) {
         busy = true
         scope.launch {
             runCatching {
-                status = "Fetching ${release.version} on the server…"
+                status = "Fetching $version on the server…"
                 val ready = c.store.appRelease(download = true)
                 val path = ready.path ?: error("the server couldn't fetch it")
                 val target = java.io.File(context.cacheDir, "updates/${ready.name}")
@@ -71,7 +71,7 @@ internal fun AndroidUpdateSection(c: Container) {
                 enabled = !busy,
                 onClick = { install(n) },
                 colors = ButtonDefaults.buttonColors(containerColor = Palette.button, contentColor = Palette.onButton),
-            ) { Text("Install ${n.version}") }
+            ) { Text("Install $n") }
         } else {
             OutlinedButton(enabled = !busy, onClick = {
                 busy = true
@@ -79,7 +79,7 @@ internal fun AndroidUpdateSection(c: Container) {
                 scope.launch {
                     runCatching { c.store.appRelease(download = false) }
                         .onSuccess { r ->
-                            if (UpdateCheck.isNewer(r.version, installed)) { newer = r; status = "${r.version} is available" }
+                            if (UpdateCheck.isNewer(r.version, installed)) { newer = r.version; status = "${r.version} is available" }
                             else status = "You have the newest version (${r.version})"
                         }
                         .onFailure { status = "Couldn't check: ${it.message}" }

@@ -38,6 +38,7 @@ class PersistApp : Application() {
             cookie = { CookieManager.getInstance().getCookie(settings.baseUrl) },
         )
         watchNetwork(this, container.gateway)
+        me.jagajaga.persist.notify.UpdateAlerts.watch(this)
     }
 }
 

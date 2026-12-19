@@ -6,6 +6,15 @@ import org.junit.Test
 
 class UpdateCheckTest {
     @Test
+    fun `only announce a newer release once across reconnects`() {
+        assertTrue(UpdateCheck.shouldNotify("0.1.10", "0.1.9", null))
+        assertFalse(UpdateCheck.shouldNotify("v0.1.10", "0.1.9", "0.1.10"))
+        assertFalse(UpdateCheck.shouldNotify("0.1.10", "0.1.10", null))
+        assertFalse(UpdateCheck.shouldNotify("0.1.10", "0.1.9", "0.1.11"))
+        assertTrue(UpdateCheck.shouldNotify("0.1.11", "0.1.9", "0.1.10"))
+    }
+
+    @Test
     fun `newer by number, not by text`() {
         assertTrue(UpdateCheck.isNewer("0.1.20", "0.1.9"))
         assertTrue(UpdateCheck.isNewer("v0.2.0", "0.1.99"))

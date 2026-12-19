@@ -6,6 +6,12 @@ import androidx.activity.SystemBarStyle
 import androidx.activity.compose.setContent
 import androidx.activity.enableEdgeToEdge
 import androidx.compose.runtime.CompositionLocalProvider
+import androidx.compose.runtime.collectAsState
+import androidx.compose.material3.Text
+import me.jagajaga.persist.ui.TextButton
+import me.jagajaga.persist.android.AndroidUpdateSection
+import me.jagajaga.persist.notify.UpdateAlerts
+import me.jagajaga.persist.ui.AlertDialog
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.ui.graphics.toArgb
 import me.jagajaga.persist.platform.LocalContainer
@@ -31,7 +37,18 @@ class MainActivity : ComponentActivity() {
             // Bars and window follow a theme chosen in Settings, at once.
             val theme = Palette.theme
             LaunchedEffect(theme) { applyTheme(theme) }
-            PersistTheme { CompositionLocalProvider(LocalContainer provides c) { Root(c) } }
+            PersistTheme { CompositionLocalProvider(LocalContainer provides c) {
+                Root(c)
+                UpdateAlerts.pending.collectAsState().value?.let { version ->
+                    val close = { UpdateAlerts.pending.value = null }
+                    AlertDialog(
+                        onDismissRequest = close,
+                        title = { Text("Update available") },
+                        text = { AndroidUpdateSection(c, version) },
+                        confirmButton = { TextButton(onClick = close) { Text("Later") } },
+                    )
+                }
+            } }
         }
     }
 
@@ -42,6 +59,10 @@ class MainActivity : ComponentActivity() {
 
     /** A tapped notification: its chat, on the side that shows what it was about. */
     private fun openFrom(intent: android.content.Intent?) {
+        if (intent?.action == UpdateAlerts.ACTION) {
+            UpdateAlerts.open(this)
+            return
+        }
         val id = intent?.getStringExtra(me.jagajaga.persist.notify.Notifications.EXTRA_CHAT) ?: return
         container.store.boards.showTasks(id, intent.getBooleanExtra(me.jagajaga.persist.notify.Notifications.EXTRA_TASKS, false))
         container.pendingOpen.value = id
