@@ -280,6 +280,7 @@ internal fun Sidebar(c: Container, route: String?, selected: String?, actions: S
     val sessions by c.store.sessions.collectAsState()
     val viewed by c.store.viewed.collectAsState()
     val geminiModels by c.store.geminiModels.collectAsState()
+    val codexModels by c.store.codexModels.collectAsState()
     var query by remember { mutableStateOf("") }
     var grouping by remember { mutableStateOf(ChatGrouping.entries.firstOrNull { it.name == c.settings.chatGrouping } ?: ChatGrouping.Recent) }
     var renaming by remember { mutableStateOf<SessionInfo?>(null) }
@@ -323,7 +324,7 @@ internal fun Sidebar(c: Container, route: String?, selected: String?, actions: S
             val row: @Composable (SessionInfo, Boolean) -> Unit = { s, folder ->
                 SidebarChat(
                     s,
-                    detail = listOfNotNull(if (folder) s.folder else null, Engines.listModel(s, geminiModels)).joinToString(" · "),
+                    detail = listOfNotNull(if (folder) s.folder else null, Engines.listModel(s, geminiModels, codexModels)).joinToString(" · "),
                     unread = s.lastActivityAt > (viewed[s.id] ?: 0L) && viewed.isNotEmpty(),
                     selected = s.id == selected && route == "main",
                     onOpen = { actions.open(s) },

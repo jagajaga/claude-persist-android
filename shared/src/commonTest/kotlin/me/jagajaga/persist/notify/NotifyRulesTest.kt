@@ -65,4 +65,18 @@ class NotifyRulesTest {
         assertEquals("Claude", claudeQ.title)
         assertEquals("Claude asked you a question", claudeQ.text)
     }
+
+    @Test
+    fun `Codex sessions are worded as Codex`() {
+        val perm = NotifyRules.notice(
+            "",
+            ev("""{"type":"permission_request","requestId":"r","toolName":"Bash","input":{"command":"cargo test"}}"""),
+            engine = "codex",
+        )!!
+        assertEquals("Codex", perm.title)
+        assertEquals("Allow Bash? cargo test", perm.text)
+        val q = NotifyRules.notice("", ev("""{"type":"question_request","requestId":"r","questions":[]}"""), engine = "codex")!!
+        assertEquals("Codex asked you a question", q.text)
+        assertEquals("a chat title still wins", "fix-ci", NotifyRules.notice("fix-ci", ev("""{"type":"result"}"""), engine = "codex")!!.title)
+    }
 }

@@ -57,6 +57,8 @@ fun ChatListScreen(
     onFork: (SessionInfo) -> Unit = {},
     /** Gemini's models, to name a Gemini chat's model. */
     geminiModels: List<me.jagajaga.persist.data.EngineModel> = emptyList(),
+    /** Codex's models, to name a Codex chat's model. */
+    codexModels: List<me.jagajaga.persist.data.EngineModel> = emptyList(),
     /** The chat open beside the list, in two panes: its row is marked. */
     selected: String? = null,
 ) {
@@ -93,7 +95,7 @@ fun ChatListScreen(
             }
             if (grouping == ChatGrouping.Recent) {
                 items(recent, key = { it.id }) { session ->
-                    ChatRow(session, showFolder = true, unread = unread(session), geminiModels = geminiModels, selected = session.id == selected, onMenu = { menuFor = session }) { onOpen(session) }
+                    ChatRow(session, showFolder = true, unread = unread(session), geminiModels = geminiModels, codexModels = codexModels, selected = session.id == selected, onMenu = { menuFor = session }) { onOpen(session) }
                     HorizontalDivider(color = Palette.border, modifier = Modifier.padding(start = 16.dp))
                 }
             } else for ((folder, list) in groups) {
@@ -108,7 +110,7 @@ fun ChatListScreen(
                     )
                 }
                 items(list, key = { it.id }) { session ->
-                    ChatRow(session, showFolder = false, unread = unread(session), geminiModels = geminiModels, selected = session.id == selected, onMenu = { menuFor = session }) { onOpen(session) }
+                    ChatRow(session, showFolder = false, unread = unread(session), geminiModels = geminiModels, codexModels = codexModels, selected = session.id == selected, onMenu = { menuFor = session }) { onOpen(session) }
                     HorizontalDivider(color = Palette.border, modifier = Modifier.padding(start = 16.dp))
                 }
             }
@@ -159,7 +161,7 @@ internal fun ChatEditDialogs(
 
 @OptIn(ExperimentalFoundationApi::class)
 @Composable
-private fun ChatRow(session: SessionInfo, showFolder: Boolean, unread: Boolean, geminiModels: List<me.jagajaga.persist.data.EngineModel>, selected: Boolean = false, onMenu: () -> Unit, onClick: () -> Unit) {
+private fun ChatRow(session: SessionInfo, showFolder: Boolean, unread: Boolean, geminiModels: List<me.jagajaga.persist.data.EngineModel>, codexModels: List<me.jagajaga.persist.data.EngineModel>, selected: Boolean = false, onMenu: () -> Unit, onClick: () -> Unit) {
     Row(
         Modifier
             .fillMaxWidth()
@@ -175,7 +177,7 @@ private fun ChatRow(session: SessionInfo, showFolder: Boolean, unread: Boolean, 
                 Text(session.title, style = Type.title, maxLines = 1, overflow = TextOverflow.Ellipsis, modifier = Modifier.weight(1f, fill = false))
                 me.jagajaga.persist.ui.chat.Engines.tag(session)?.let { Spacer(Modifier.width(6.dp)); Badge(it, Palette.accent) }
             }
-            val model = me.jagajaga.persist.ui.chat.Engines.listModel(session, geminiModels)
+            val model = me.jagajaga.persist.ui.chat.Engines.listModel(session, geminiModels, codexModels)
             Text(
                 listOfNotNull(
                     if (session.working) "working" else null,

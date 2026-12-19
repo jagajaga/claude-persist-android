@@ -33,11 +33,15 @@ import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.platform.testTag
+import androidx.compose.foundation.layout.size
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
 import kotlinx.coroutines.launch
 import me.jagajaga.persist.data.AccountInfo
+import me.jagajaga.persist.data.CodexAccountInfo
+import me.jagajaga.persist.data.CodexLogin
 import me.jagajaga.persist.data.GeminiAccountInfo
 import me.jagajaga.persist.data.SessionInfo
 import me.jagajaga.persist.data.Store
@@ -58,6 +62,9 @@ fun OptionsSheet(store: Store, session: SessionInfo, onDismiss: () -> Unit) {
     val gemini by store.gemini.collectAsState()
     val geminiModels by store.geminiModels.collectAsState()
     val geminiAccounts by store.geminiAccounts.collectAsState()
+    val codex by store.codex.collectAsState()
+    val codexModels by store.codexModels.collectAsState()
+    val codexAccounts by store.codexAccounts.collectAsState()
     val scope = rememberCoroutineScope()
     var error by remember { mutableStateOf<String?>(null) }
     var switchTo by remember { mutableStateOf<AccountInfo?>(null) }
@@ -67,6 +74,9 @@ fun OptionsSheet(store: Store, session: SessionInfo, onDismiss: () -> Unit) {
     // An account whose login failed or lapsed: tapping it signs it in again rather than switching to a dead login.
     var signInAgain by remember { mutableStateOf<String?>(null) }
     var signInGeminiAgain by remember { mutableStateOf<String?>(null) }
+    var switchCodexTo by remember { mutableStateOf<CodexAccountInfo?>(null) }
+    var signingInCodex by remember { mutableStateOf(false) }
+    var signInCodexAgain by remember { mutableStateOf<String?>(null) }
     LaunchedEffect(Unit) { store.refreshOptions() }
 
     fun act(block: suspend () -> Unit) {
@@ -79,13 +89,18 @@ fun OptionsSheet(store: Store, session: SessionInfo, onDismiss: () -> Unit) {
         ) {
             error?.let { Text(it, style = Type.small.copy(color = Palette.error), modifier = Modifier.padding(horizontal = 20.dp)) }
 
-            val shown = Engines.sections(session, gemini, geminiModels, geminiAccounts)
-            val onGemini = Engines.isGemini(session)
+            val shown = Engines.sections(session, gemini, geminiModels, geminiAccounts, codex, codexModels, codexAccounts)
+            val current = Engines.of(session)
+            // A Gemini or Codex chat picks from its engine's own models; null for Claude.
+            val engineModels = when (current) {
+                Engines.GEMINI -> geminiModels
+                Engines.CODEX -> codexModels
+                else -> null
+            }
             if (shown.engine) {
                 // Which runs this chat's turns; the one taking over is told what happened meanwhile.
                 Section("Engine")
-                for (choice in Engines.engineChoices(gemini, geminiAccounts, session)) {
-                    val current = if (onGemini) Engines.GEMINI else Engines.CLAUDE
+                for (choice in Engines.engineChoices(gemini, geminiAccounts, session, codex, codexAccounts)) {
                     Choice(choice.label, selected = choice.value == current, note = choice.note, warn = choice.warn, noteError = choice.empty) {
                         if (choice.value != current && !choice.warn) act { store.setSessionEngine(session.id, choice.value) }
                     }
@@ -93,8 +108,8 @@ fun OptionsSheet(store: Store, session: SessionInfo, onDismiss: () -> Unit) {
             }
 
             Section("Model")
-            if (if (onGemini) geminiModels.isEmpty() else models.isEmpty()) Text("Loading…", style = Type.small, modifier = Modifier.padding(horizontal = 20.dp))
-            val modelChoices = if (onGemini) Engines.geminiModelChoices(geminiModels, session.model, session.activeModel)
+            if ((engineModels ?: models).isEmpty()) Text("Loading…", style = Type.small, modifier = Modifier.padding(horizontal = 20.dp))
+            val modelChoices = if (engineModels != null) Engines.modelChoices(engineModels, session.model, session.activeModel)
             else Options.modelChoices(models, session.model, session.activeModel)
             for ((value, label) in modelChoices) {
                 Choice(label, selected = value == (session.model ?: "")) {
@@ -104,7 +119,7 @@ fun OptionsSheet(store: Store, session: SessionInfo, onDismiss: () -> Unit) {
 
             if (shown.effort) {
                 Section("Effort")
-                val effortChoices = if (onGemini) Engines.geminiEffortChoices(session, geminiModels)
+                val effortChoices = if (engineModels != null) Engines.effortChoices(session, engineModels)
                 else Options.effortChoices(models, session.model, session.effort)
                 for (level in effortChoices) {
                     Choice(level.ifEmpty { "default" }, selected = level == (session.effort ?: "")) {
@@ -177,6 +192,31 @@ fun OptionsSheet(store: Store, session: SessionInfo, onDismiss: () -> Unit) {
                 val signedInAlready = geminiAccounts.any { it.signedIn }
                 Choice(if (signedInAlready) "Log in to another Google account…" else "Sign in to Gemini…", selected = false) { signingInGemini = true }
             }
+
+            if (shown.codexAccount) {
+                val perChat = session.codexAccount != null
+                Section(if (perChat) "Account for this chat" else "Account")
+                val now = System.currentTimeMillis()
+                val mine = Engines.chatCodexAccount(session, codexAccounts)
+                for (account in codexAccounts) {
+                    val dead = !account.signedIn || account.loginExpired
+                    Choice(
+                        Engines.codexAccountLabel(account) + Options.defaultMark(account.name, account.active, perChat),
+                        selected = account == mine,
+                        detail = Engines.codexAccountDetail(account),
+                        note = Engines.codexAccountUsage(account, now),
+                        warn = dead,
+                        noteError = Engines.codexAccountExhausted(account),
+                    ) {
+                        when {
+                            dead -> signInCodexAgain = if (account.configDir == null) "default" else account.name
+                            account != mine || (perChat && !account.active) -> switchCodexTo = account
+                        }
+                    }
+                }
+                val signedInAlready = codexAccounts.any { it.signedIn }
+                Choice(if (signedInAlready) "Log in to another ChatGPT account…" else "Sign in to Codex…", selected = false) { signingInCodex = true }
+            }
         }
     }
 
@@ -186,7 +226,7 @@ fun OptionsSheet(store: Store, session: SessionInfo, onDismiss: () -> Unit) {
             perChat = session.account != null,
             isCurrentChatAccount = target == Options.chatAccount(session, accounts),
             sessionWorking = session.working,
-            busyCount = sessions.count { it.working && !Engines.isGemini(it) },
+            busyCount = sessions.count { it.working && Engines.of(it) == Engines.CLAUDE },
             onSwitchAll = { act { store.setAccount(target.configDir) }; switchTo = null },
             onSwitchThisChat = { act { store.setSessionAccount(session.id, target.configDir) }; switchTo = null },
             onDismiss = { switchTo = null },
@@ -206,14 +246,29 @@ fun OptionsSheet(store: Store, session: SessionInfo, onDismiss: () -> Unit) {
         )
     }
 
+    switchCodexTo?.let { target ->
+        AccountSwitchDialog(
+            targetName = target.name,
+            perChat = session.codexAccount != null,
+            isCurrentChatAccount = target == Engines.chatCodexAccount(session, codexAccounts),
+            sessionWorking = session.working,
+            busyCount = sessions.count { it.working && Engines.isCodex(it) },
+            onSwitchAll = { act { store.setCodexAccount(target.configDir) }; switchCodexTo = null },
+            onSwitchThisChat = { act { store.setSessionCodexAccount(session.id, target.configDir) }; switchCodexTo = null },
+            onDismiss = { switchCodexTo = null },
+        )
+    }
+
     if (signingIn) SignInDialog(store, onDone = { signingIn = false })
     signInAgain?.let { name -> SignInDialog(store, account = name, onDone = { signInAgain = null; scope.launch { store.refreshOptions() } }) }
     if (signingInGemini) GeminiSignInDialog(store, onDone = { signingInGemini = false })
     signInGeminiAgain?.let { name -> GeminiSignInDialog(store, account = name, onDone = { signInGeminiAgain = null; scope.launch { store.refreshGemini() } }) }
+    if (signingInCodex) CodexSignInDialog(store, onDone = { signingInCodex = false; scope.launch { store.refreshCodex() } })
+    signInCodexAgain?.let { name -> CodexSignInDialog(store, account = name, onDone = { signInCodexAgain = null; scope.launch { store.refreshCodex() } }) }
 }
 
 @Composable
-private fun AccountSwitchDialog(
+internal fun AccountSwitchDialog(
     targetName: String,
     perChat: Boolean,
     isCurrentChatAccount: Boolean,
@@ -453,6 +508,148 @@ internal fun GeminiSignInDialog(store: Store, onDone: () -> Unit, account: Strin
         dismissButton = { TextButton(onClick = onDone) { Text("Cancel") } },
     )
 }
+
+/**
+ * Sign Codex in with ChatGPT by device code. The server starts it (for
+ * [account], or asking default vs new named account) and answers a page and a
+ * short code; the code is shown big, to type on whatever device has ChatGPT
+ * signed in, with Copy and a way to open the page here. There is nothing to
+ * paste back: it is done when the server's accounts show the account signed
+ * in, and Cancel tells the server to stop waiting.
+ */
+@Composable
+fun CodexSignInDialog(store: Store, onDone: () -> Unit, account: String? = null) {
+    val platform = me.jagajaga.persist.platform.LocalContainer.current.platform
+    val clipboard = androidx.compose.ui.platform.LocalClipboardManager.current
+    val scope = rememberCoroutineScope()
+    val accounts by store.codexAccounts.collectAsState()
+    var name by remember { mutableStateOf("") }
+    var useDefault by remember { mutableStateOf(true) }
+    var login by remember { mutableStateOf<CodexLogin?>(null) }
+    // Which account the code is for, and the accounts as they were when it was asked for.
+    var target by remember { mutableStateOf<String?>(null) }
+    var before by remember { mutableStateOf<List<CodexAccountInfo>>(emptyList()) }
+    var message by remember { mutableStateOf<String?>(null) }
+    var busy by remember { mutableStateOf(false) }
+    var copied by remember { mutableStateOf(false) }
+    var finished by remember { mutableStateOf(false) }
+
+    fun start(forAccount: String) {
+        busy = true
+        message = null
+        before = accounts
+        scope.launch {
+            runCatching { store.startCodexLogin(forAccount) }
+                .onSuccess { target = forAccount; login = it }
+                .onFailure { message = it.message ?: "Couldn't start the sign-in" }
+            busy = false
+        }
+    }
+    fun finish() {
+        if (finished) return
+        finished = true
+        onDone()
+    }
+    fun cancel() {
+        if (finished) return
+        login?.let { store.cancelCodexLogin(it.loginId) }
+        finish()
+    }
+
+    // An account given (a lapsed login tapped): its code at once, no question first.
+    LaunchedEffect(Unit) { if (account != null) start(account) }
+    val shown = login
+    LaunchedEffect(shown, accounts) {
+        if (shown != null && Engines.codexLoginDone(target, before, accounts)) finish()
+    }
+    // The push says when it is done; a look now and then covers one that went astray.
+    LaunchedEffect(shown) {
+        if (shown == null) return@LaunchedEffect
+        while (true) {
+            kotlinx.coroutines.delay(CODEX_LOGIN_POLL_MS)
+            store.refreshCodexAccounts()
+        }
+    }
+
+    AlertDialog(
+        onDismissRequest = ::cancel,
+        title = {
+            Text(
+                when {
+                    account == null || account == "default" -> "Sign in to Codex"
+                    else -> "Sign in to Codex ($account)"
+                },
+            )
+        },
+        text = {
+            Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
+                when {
+                    shown != null -> {
+                        Text("Open the page and enter this code there, signed in to ChatGPT. This closes by itself once you are in.", style = Type.small)
+                        androidx.compose.foundation.text.selection.SelectionContainer {
+                            Text(
+                                shown.userCode,
+                                style = Type.code.copy(
+                                    fontSize = androidx.compose.ui.unit.TextUnit(28f, androidx.compose.ui.unit.TextUnitType.Sp),
+                                    lineHeight = androidx.compose.ui.unit.TextUnit(36f, androidx.compose.ui.unit.TextUnitType.Sp),
+                                    letterSpacing = androidx.compose.ui.unit.TextUnit(2f, androidx.compose.ui.unit.TextUnitType.Sp),
+                                    fontWeight = FontWeight.SemiBold,
+                                    textAlign = TextAlign.Center,
+                                ),
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .background(Palette.codeBg, RoundedCornerShape(8.dp))
+                                    .padding(vertical = 12.dp, horizontal = 10.dp)
+                                    .testTag("codex-user-code"),
+                            )
+                        }
+                        Text(shown.url, style = Type.tiny.copy(color = Palette.muted), maxLines = 2, overflow = androidx.compose.ui.text.style.TextOverflow.Ellipsis)
+                        Row(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalAlignment = Alignment.CenterVertically) {
+                            me.jagajaga.persist.ui.OutlinedButton(onClick = {
+                                clipboard.setText(androidx.compose.ui.text.AnnotatedString(shown.userCode))
+                                copied = true
+                            }) { Text(if (copied) "Copied" else "Copy code") }
+                            me.jagajaga.persist.ui.Button(onClick = { platform.openInBrowser(shown.url) }) { Text("Open page") }
+                        }
+                        Row(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalAlignment = Alignment.CenterVertically) {
+                            androidx.compose.material3.CircularProgressIndicator(
+                                Modifier.size(14.dp),
+                                color = Palette.accent,
+                                strokeWidth = 2.dp,
+                            )
+                            Text("Waiting for the sign-in…", style = Type.small)
+                        }
+                    }
+                    account != null -> {
+                        if (busy) Text("Asking the server for a code…", style = Type.small)
+                        else if (message != null) Text("No code came back. Try again, or Cancel.", style = Type.small)
+                    }
+                    else -> AccountTargetPicker(
+                        defaultSubtitle = "The ChatGPT login Codex uses in ~/.codex",
+                        namedSubtitle = "A separate ChatGPT login under ~/.codex-accounts",
+                        useDefault = useDefault,
+                        onUseDefault = { useDefault = it },
+                        name = name,
+                        onNameChange = { name = it },
+                    )
+                }
+                message?.let { Text(it, style = Type.small.copy(color = Palette.error)) }
+            }
+        },
+        confirmButton = {
+            if (shown == null) {
+                val nameOk = account != null || useDefault || (ACCOUNT_NAME_PATTERN.matches(name) && name != "default")
+                TextButton(enabled = !busy && nameOk, onClick = { start(account ?: if (useDefault) "default" else name.trim()) }) {
+                    Text(if (account != null && message != null) "Try again" else "Get a code")
+                }
+            }
+        },
+        dismissButton = { TextButton(onClick = ::cancel) { Text("Cancel") } },
+    )
+}
+
+/** How often a sign-in in progress looks at the accounts itself, in case their push is missed. */
+private const val CODEX_LOGIN_POLL_MS = 5_000L
 
 /** The token, shown once: selectable, with Copy. The server keeps no copy. */
 @Composable

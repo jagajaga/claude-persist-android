@@ -188,6 +188,7 @@ fun ChatFrame(
         thread()
         val models by store.models.collectAsState()
         val geminiModels by store.geminiModels.collectAsState()
+        val codexModels by store.codexModels.collectAsState()
         val allAgents by store.agents.collectAsState()
         // Where this chat is working, refreshed when it opens and as each turn ends.
         var places by remember(sessionId) { mutableStateOf<List<me.jagajaga.persist.data.WorkPlace>>(emptyList()) }
@@ -204,7 +205,7 @@ fun ChatFrame(
             replying = replying,
             ask = ask,
             onAsked = onAsked,
-            pill = session?.let { Engines.pill(it, models, geminiModels) } ?: "Default",
+            pill = session?.let { Engines.pill(it, models, geminiModels, codexModels) } ?: "Default",
             filesDir = store.outgoingFilesDir,
             contextFill = remember(events) { ThreadModel.contextFill(events) },
             agents = allAgents[sessionId].orEmpty(),
@@ -226,7 +227,7 @@ fun ChatFrame(
         if (optionsOpen && session != null) OptionsSheet(store, session) { optionsOpen = false }
         if (mcpOpen) McpSheet(store, sessionId) { mcpOpen = false }
         if (compactAsk) {
-            val engineName = if (Engines.isGemini(session)) "Gemini" else "Claude"
+            val engineName = Engines.name(Engines.of(session))
             me.jagajaga.persist.ui.AlertDialog(
                 onDismissRequest = { compactAsk = false },
                 title = { Text("Compact this conversation?") },
@@ -257,6 +258,9 @@ fun ChatThread(store: Store, sessionId: String, modifier: Modifier = Modifier) {
     // A notice's "Sign in to <account>": the same dialog the model sheet opens, for that account.
     var signInTo by remember { mutableStateOf<String?>(null) }
     signInTo?.let { account -> SignInDialog(store, account = account, onDone = { signInTo = null }) }
+    // A notice's "Sign in to Codex": the device-code sign-in, for that Codex account.
+    var codexSignInTo by remember { mutableStateOf<String?>(null) }
+    codexSignInTo?.let { account -> CodexSignInDialog(store, account = account, onDone = { codexSignInTo = null }) }
     val mine = remember(outgoing, sessionId) { outgoing.filter { it.sessionId == sessionId } }
     val built = remember(events, mine) { ThreadModel.build(events, mine) }
     // Thinking live is the newest: the last finished stretch steps aside for it.
@@ -363,6 +367,7 @@ fun ChatThread(store: Store, sessionId: String, modifier: Modifier = Modifier) {
                     onRetry = store::retry,
                     onDiscard = store::discard,
                     onSignIn = { signInTo = it },
+                    onCodexSignIn = { codexSignInTo = it },
                     onContinueOn = if (item is ThreadItem.Notice && Engines.offerContinue(item, session)) {
                         val target = item.continueOn!!
                         { scope.launch { runCatching { store.setSessionEngine(sessionId, target) }.onFailure { e -> c.platform.toast("Couldn't move the chat: ${e.message}", long = true) } } }
@@ -379,7 +384,7 @@ fun ChatThread(store: Store, sessionId: String, modifier: Modifier = Modifier) {
         }
         // Waiting on you: pinned above the input so it is never scrolled past.
         val waiting = remember(items) { ThreadModel.waiting(items) }
-        if (waiting.isNotEmpty()) WaitingBar(waiting, gemini = Engines.isGemini(session)) { index -> pinned = false; scope.launch { listState.animateScrollToItem(index + headerRows) } }
+        if (waiting.isNotEmpty()) WaitingBar(waiting, agent = Engines.name(Engines.of(session))) { index -> pinned = false; scope.launch { listState.animateScrollToItem(index + headerRows) } }
     }
 }
 
@@ -407,7 +412,8 @@ fun ThreadItemView(
     onRetry: (clientMessageId: String) -> Unit = {},
     onDiscard: (clientMessageId: String) -> Unit = {},
     onSignIn: (account: String) -> Unit = {},
-    /** Null where moving the chat to Gemini isn't on offer (it is there already, or this isn't a chat). */
+    onCodexSignIn: (account: String) -> Unit = {},
+    /** Null where moving the chat to another engine isn't on offer (it is there already, or this isn't a chat). */
     onContinueOn: (() -> Unit)? = null,
 ) {
     when (item) {
@@ -424,7 +430,10 @@ fun ThreadItemView(
             item.signIn?.let { account ->
                 NoticeButton(if (account == "default") "Sign in to Claude" else "Sign in to $account") { onSignIn(account) }
             }
-            // One engine is out: carry on with the other.
+            item.codexSignIn?.let { account ->
+                NoticeButton(if (account == "default") "Sign in to Codex" else "Sign in to Codex ($account)") { onCodexSignIn(account) }
+            }
+            // One engine is out: carry on with another.
             val target = item.continueOn
             if (onContinueOn != null && target != null) NoticeButton(Engines.continueLabel(target), onContinueOn)
         }
@@ -829,11 +838,11 @@ private fun PromptBar(text: String, prompts: List<Pair<Int, String>>, onJump: (I
 
 /** "? Allow Bash?  +1 more  Show": what is waiting on you, above the input. */
 @Composable
-private fun WaitingBar(waiting: List<Pair<Int, ThreadItem>>, gemini: Boolean = false, onShow: (Int) -> Unit) {
+private fun WaitingBar(waiting: List<Pair<Int, ThreadItem>>, agent: String = "Claude", onShow: (Int) -> Unit) {
     val (index, first) = waiting.first()
     val label = when (first) {
         is ThreadItem.Permission -> "Allow ${first.toolName}?"
-        is ThreadItem.Question -> first.questions.firstOrNull()?.question ?: if (gemini) "Gemini asked a question" else "Claude asked a question"
+        is ThreadItem.Question -> first.questions.firstOrNull()?.question ?: "$agent asked a question"
         else -> ""
     }
     Row(

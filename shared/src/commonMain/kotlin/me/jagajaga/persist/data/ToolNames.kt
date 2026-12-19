@@ -4,7 +4,8 @@ package me.jagajaga.persist.data
  * Claude's name for a tool, whoever called it. Gemini chats run on
  * Antigravity, whose tools are `run_command`, `RunCommand` or `write_file`
  * (or only an ACP kind such as `execute`); seen through this they get the
- * same card, label, diff and board words as Claude's Bash or Write.
+ * same card, label, diff and board words as Claude's Bash or Write. Codex
+ * chats need nothing here: the server already names their tools as Claude's.
  */
 object ToolNames {
     private val CLAUDE = mapOf(

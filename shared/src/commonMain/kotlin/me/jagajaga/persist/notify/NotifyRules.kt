@@ -23,7 +23,7 @@ object NotifyRules {
      */
     fun notice(chatTitle: String, stored: JsonObject, engine: String? = null): Notice? {
         val event = stored["event"] as? JsonObject ?: return null
-        val agent = if (engine == Engines.GEMINI) "Gemini" else "Claude"
+        val agent = Engines.name(engine)
         val title = chatTitle.ifBlank { agent }
         return when (event.str("type")) {
             "permission_request" -> {

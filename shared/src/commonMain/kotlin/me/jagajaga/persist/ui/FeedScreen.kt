@@ -102,7 +102,7 @@ fun FeedScreen(store: Store, items: List<FeedItem>, onOpen: (String) -> Unit) {
                         ChatHeader(
                             entry,
                             working = session?.working == true,
-                            gemini = Engines.isGemini(session),
+                            tag = Engines.tag(session),
                             picked = entry.sessionId == replyTo,
                             onPick = { replyTo = entry.sessionId },
                             onOpen = { onOpen(entry.sessionId) },
@@ -183,7 +183,7 @@ private fun ReplyBar(title: String, onCancel: () -> Unit, onSend: (String) -> Un
 
 /** Whose messages follow: tap the name to open that chat; tap a message to reply from here. */
 @Composable
-private fun ChatHeader(entry: FeedEntry.Header, working: Boolean, gemini: Boolean, picked: Boolean, onPick: () -> Unit, onOpen: () -> Unit) {
+private fun ChatHeader(entry: FeedEntry.Header, working: Boolean, tag: String?, picked: Boolean, onPick: () -> Unit, onOpen: () -> Unit) {
     Row(
         Modifier.fillMaxWidth().clickable(onClick = onOpen).padding(top = 8.dp, bottom = 2.dp),
         verticalAlignment = Alignment.CenterVertically,
@@ -198,9 +198,9 @@ private fun ChatHeader(entry: FeedEntry.Header, working: Boolean, gemini: Boolea
                 overflow = TextOverflow.Ellipsis,
                 modifier = Modifier.weight(1f, fill = false),
             )
-            if (gemini) {
+            tag?.let {
                 Spacer(Modifier.width(6.dp))
-                Badge("Gemini", Palette.accent)
+                Badge(it, Palette.accent)
             }
         }
         Spacer(Modifier.width(6.dp))

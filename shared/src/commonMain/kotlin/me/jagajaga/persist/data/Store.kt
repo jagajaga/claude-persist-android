@@ -130,6 +130,7 @@ class Store(
         runCatching { refreshSessions() }
         // Gemini's status and, when signed in, its models: chats and pills name them.
         runCatching { refreshGemini() }
+        runCatching { refreshCodex() }
         runCatching { _usage.value = json.decodeFromJsonElement(UsageSnapshot.serializer(), gw.request("listRateLimits")!!) }
         for (id in open.ids()) runCatching { attach(id) }
         runCatching { boards.onConnected() }
@@ -189,6 +190,7 @@ class Store(
             "rateLimits" -> runCatching { _usage.value = json.decodeFromJsonElement(UsageSnapshot.serializer(), message["usage"]!!) }
             "accounts" -> runCatching { _accounts.value = json.decodeFromJsonElement(ListSerializer(AccountInfo.serializer()), message["accounts"]!!) }
             "geminiAccounts" -> geminiAccountsFromPush(json, message)?.let { _geminiAccounts.value = it }
+            "codexAccounts" -> codexAccountsFromPush(json, message)?.let { _codexAccounts.value = it }
         }
     }
 
@@ -313,7 +315,7 @@ class Store(
         return info
     }
 
-    /** [engine] "gemini" starts it on Gemini; null leaves it to the server (Claude), as older servers expect. */
+    /** [engine] "gemini" or "codex" starts it there; null leaves it to the server (Claude), as older servers expect. */
     suspend fun createSession(cwd: String, title: String?, engine: String? = null): SessionInfo {
         val params = buildMap<String, JsonElement> {
             put("cwd", JsonPrimitive(cwd))
@@ -662,6 +664,7 @@ class Store(
             _accounts.value = json.decodeFromJsonElement(ListSerializer(AccountInfo.serializer()), gw.request("listAccounts", waitForConnectionMs = 5_000)!!)
         }
         refreshGemini()
+        refreshCodex()
     }
 
     // ---------------------------------------------------------------- Gemini (Antigravity)
@@ -746,6 +749,101 @@ class Store(
         _gemini.value = status
         refreshGemini()
         return status
+    }
+
+    // ---------------------------------------------------------------- Codex (OpenAI, a ChatGPT subscription)
+
+    private val _codex = MutableStateFlow<CodexStatus?>(null)
+    /** Codex on the server; null until known, and on a server without Codex. */
+    val codex: StateFlow<CodexStatus?> = _codex
+    private val _codexAccounts = MutableStateFlow<List<CodexAccountInfo>>(emptyList())
+    /** Known ChatGPT logins for Codex; a `codexAccounts` push keeps them current. */
+    val codexAccounts: StateFlow<List<CodexAccountInfo>> = _codexAccounts
+    /** Kept on disk, so a Codex chat's model is named from the first frame. */
+    private val _codexModels = MutableStateFlow(readCached(CODEX_MODELS_FILE, ListSerializer(EngineModel.serializer())) ?: emptyList())
+    val codexModels: StateFlow<List<EngineModel>> = _codexModels
+
+    /**
+     * Codex's status, accounts, and models when signed in. A server without
+     * Codex refuses the ops ("Unknown op"): Codex is then not there, and every
+     * Codex control stays hidden.
+     */
+    suspend fun refreshCodex() {
+        try {
+            _codex.value = json.decodeFromJsonElement(CodexStatus.serializer(), gw.request("codexStatus", waitForConnectionMs = 5_000)!!)
+        } catch (e: GatewayException) {
+            _codex.value = null
+            _codexAccounts.value = emptyList()
+            return
+        } catch (e: kotlinx.coroutines.CancellationException) {
+            throw e
+        } catch (e: Exception) {
+            return
+        }
+        refreshCodexAccounts()
+        if (_codex.value?.signedIn == true || _codexAccounts.value.any { it.signedIn }) runCatching {
+            val models = json.decodeFromJsonElement(ListSerializer(EngineModel.serializer()), gw.request("listCodexModels", waitForConnectionMs = 5_000)!!)
+            _codexModels.value = models
+            save(CODEX_MODELS_FILE, ListSerializer(EngineModel.serializer()), models)
+        }
+    }
+
+    /** The Codex accounts alone: what a sign-in in progress looks at, should its push go astray. */
+    suspend fun refreshCodexAccounts() {
+        runCatching {
+            _codexAccounts.value = json.decodeFromJsonElement(ListSerializer(CodexAccountInfo.serializer()), gw.request("listCodexAccounts", waitForConnectionMs = 5_000)!!)
+        }
+    }
+
+    /** Install Codex on the server; answers its status after. Takes a while: npm runs there. */
+    suspend fun installCodex(): CodexStatus {
+        val status = json.decodeFromJsonElement(CodexStatus.serializer(), gw.request("installCodex", timeoutMs = 300_000)!!)
+        _codex.value = status
+        refreshCodex()
+        return status
+    }
+
+    /**
+     * A device-code sign-in for [name] ("default" or null is ~/.codex): the
+     * page to open and the code to enter there. It is done when a
+     * `codexAccounts` push shows the account signed in.
+     */
+    suspend fun startCodexLogin(name: String? = null): CodexLogin {
+        val params = buildMap<String, JsonElement> {
+            if (!name.isNullOrBlank() && name != "default") put("name", JsonPrimitive(name))
+        }
+        return json.decodeFromJsonElement(CodexLogin.serializer(), gw.request("startCodexLogin", params, timeoutMs = 60_000)!!)
+    }
+
+    /**
+     * Give up a sign-in under way. Sent from the store's own scope: the dialog
+     * that asks is closing, and its scope goes with it.
+     */
+    fun cancelCodexLogin(loginId: String) {
+        scope.launch { runCatching { gw.request("cancelCodexLogin", mapOf("loginId" to JsonPrimitive(loginId))) } }
+    }
+
+    /** Make [configDir] the Codex account every chat runs on (null is ~/.codex). */
+    suspend fun setCodexAccount(configDir: String?) {
+        val result = gw.request("setCodexAccount", mapOf("configDir" to (configDir?.let { JsonPrimitive(it) } ?: JsonNull)))
+        result?.let { r -> runCatching { json.decodeFromJsonElement(ListSerializer(CodexAccountInfo.serializer()), r) }.getOrNull()?.let { _codexAccounts.value = it } }
+        refreshCodex()
+        refreshSessions()
+    }
+
+    /** Move one Codex chat to a ChatGPT account; every other chat stays where it is. */
+    suspend fun setSessionCodexAccount(sessionId: String, configDir: String?) {
+        gw.request("setSessionCodexAccount", mapOf("sessionId" to JsonPrimitive(sessionId), "configDir" to (configDir?.let { JsonPrimitive(it) } ?: JsonNull)))
+        refreshSessions()
+    }
+
+    /** Keep [percent] of a Codex account's limits in reserve; null is the default account. */
+    suspend fun setCodexAccountReserve(configDir: String?, percent: Int) {
+        val result = gw.request(
+            "setCodexAccountReserve",
+            mapOf("configDir" to (configDir?.let { JsonPrimitive(it) } ?: JsonNull), "percent" to JsonPrimitive(percent)),
+        )
+        result?.let { _codexAccounts.value = json.decodeFromJsonElement(ListSerializer(CodexAccountInfo.serializer()), it) }
     }
 
     /** null leaves a setting alone; "" resets it to the default. */
@@ -1029,6 +1127,7 @@ class Store(
         private const val SESSIONS_FILE = "sessions.json"
         private const val FEED_FILE = "feed.json"
         private const val GEMINI_MODELS_FILE = "gemini-models.json"
+        private const val CODEX_MODELS_FILE = "codex-models.json"
         private const val REPLAY_LIMIT = 300
         private const val CACHE_KEEP = 500
         private const val FEED_KEEP = 600

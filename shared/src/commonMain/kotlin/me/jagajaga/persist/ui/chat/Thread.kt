@@ -63,13 +63,22 @@ sealed interface ThreadItem {
         val resolved: Boolean,
         val answers: Map<String, String>,
     ) : ThreadItem
-    /** [signIn]: the account whose login failed ("default" for the default one), offered as a button. */
     /**
-     * [continueOn]: the engine this chat can carry on with ("gemini" when the
-     * Claude accounts are at their limit, "claude" when Gemini's quota is used
-     * up and a Claude account has room); null when nothing is offered.
+     * [signIn]: the Claude account whose login failed ("default" for the
+     * default one), offered as a button; [codexSignIn] the same for a Codex
+     * account. [continueOn]: the engine this chat can carry on with ("gemini"
+     * or "codex" when the Claude accounts are at their limit, "claude" when
+     * Gemini's or Codex's is used up and a Claude account has room); null
+     * when nothing is offered.
      */
-    data class Notice(override val key: String, val text: String, val error: Boolean, val signIn: String? = null, val continueOn: String? = null) : ThreadItem
+    data class Notice(
+        override val key: String,
+        val text: String,
+        val error: Boolean,
+        val signIn: String? = null,
+        val continueOn: String? = null,
+        val codexSignIn: String? = null,
+    ) : ThreadItem
 }
 
 data class DiffLine(val sign: Char, val text: String)
@@ -181,6 +190,9 @@ object ThreadModel {
         ISO_INSTANT.replace(text) { m ->
             runCatching { Options.resetTime(java.time.Instant.parse(m.groupValues[2]).toEpochMilli(), now, zone) }.getOrDefault(m.value)
         }
+
+    /** The engines a status action can offer to carry on with. */
+    private val CONTINUE_ON = setOf("claude", "gemini", "codex")
 
     /** The line a chat gets when it moves to another engine: "Now on Gemini." / "Back on Claude.". */
     private val MOVED = Regex("""^(?:Now|Back) on (\w+)\.$""")
@@ -299,9 +311,9 @@ object ThreadModel {
                     }
                     val action = event.str("action")
                     val signIn = if (action == "signin") event.str("account") ?: "default" else null
-                    val continueOn = action?.takeIf { it == "gemini" || it == "claude" }
-                    if (!detail.isNullOrBlank() && status == "error") items += ThreadItem.Notice(key, detail, true, signIn, continueOn)
-                    else if (!detail.isNullOrBlank()) items += ThreadItem.Notice(key, detail, false, continueOn = continueOn)
+                    val codexSignIn = if (action == "codexSignin") event.str("account") ?: "default" else null
+                    val continueOn = action?.takeIf { it in CONTINUE_ON }
+                    if (!detail.isNullOrBlank()) items += ThreadItem.Notice(key, detail, status == "error", signIn.takeIf { status == "error" }, continueOn, codexSignIn)
                 }
             }
         }
