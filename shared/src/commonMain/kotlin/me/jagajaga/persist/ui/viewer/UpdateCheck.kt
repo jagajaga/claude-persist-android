@@ -1,6 +1,9 @@
 package me.jagajaga.persist.ui.viewer
 
 object UpdateCheck {
+    fun shouldNotify(candidate: String, installed: String, shown: String?): Boolean =
+        isNewer(candidate, installed) && (shown == null || isNewer(candidate, shown))
+
     /** "0.1.20" newer than "0.1.9"? By number, part by part; a dev build is older than any release. */
     fun isNewer(candidate: String, installed: String): Boolean {
         val a = parts(candidate) ?: return false
