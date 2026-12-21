@@ -105,6 +105,9 @@ class AndroidPlatform(context: Context) : Platform {
     override fun PdfPages(file: File) = AndroidPdfPages(file)
 
     @Composable
+    override fun HtmlArtifact(file: File) = OfflineHtml(file)
+
+    @Composable
     override fun rememberAttach(dir: File, onImage: (OutgoingImage) -> Unit, onFile: (OutgoingFile) -> Unit, onError: (String) -> Unit): Attach =
         rememberAndroidAttach(dir, onImage, onFile, onError)
 

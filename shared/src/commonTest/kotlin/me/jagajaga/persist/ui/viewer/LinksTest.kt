@@ -6,6 +6,23 @@ import org.junit.Test
 
 class LinksTest {
     @Test
+    fun `Codex downloads open in the viewer and produce tappable previews`() {
+        val html = "sandbox:/mnt/data/setup.html"
+        val image = "sandbox:/mnt/data/setup%20flow+1.png"
+        val opened = mutableListOf<String>()
+        val handler = AppUriHandler({ error("External: $it") }, { path, _ -> opened += path })
+        handler.openUri(html)
+        handler.openUri(image)
+        assertEquals(listOf("/mnt/data/setup.html", "/mnt/data/setup flow+1.png"), opened)
+        assertEquals(true, Links.isHtmlArtifact(opened.first()))
+        assertEquals(false, Links.isHtmlArtifact("/repo/setup.html"))
+        assertEquals(false, Links.isHtmlArtifact("/mnt/data/../setup.html"))
+        assertEquals(listOf(opened.last()), Links.mediaIn("[diagram]($html) · [image]($image)"))
+        assertEquals(html, Links.wholeLink(html))
+        assertEquals(LinkTarget.External("sandbox:/bad%"), Links.target("sandbox:/bad%"))
+    }
+
+    @Test
     fun `web, server file and everything else go to their own places`() {
         assertEquals(LinkTarget.Web("https://example.com/a?b=1"), Links.target("https://example.com/a?b=1"))
         assertEquals(LinkTarget.ServerFile("/home/x/shot.png"), Links.target("/home/x/shot.png"))
