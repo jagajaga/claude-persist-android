@@ -21,6 +21,12 @@ object Links {
     fun target(uri: String): LinkTarget {
         val u = uri.trim()
         return when {
+            u.startsWith("sandbox:/", ignoreCase = true) -> {
+                val raw = u.substringAfter(':').substringBefore('#').substringBefore('?')
+                val path = runCatching { URLDecoder.decode(raw.replace("+", "%2B"), "UTF-8") }.getOrNull()
+                if (path == null || path.startsWith("//") || '\u0000' in path) LinkTarget.External(u)
+                else LinkTarget.ServerFile(cleanPath(path), lineOf(path))
+            }
             u.startsWith(MEDIA) -> LinkTarget.ServerFile(u.removePrefix(MEDIA))
             u.startsWith("http://", ignoreCase = true) || u.startsWith("https://", ignoreCase = true) -> LinkTarget.Web(u)
             u.startsWith("file://") -> URLDecoder.decode(u.removePrefix("file://"), "UTF-8").let { LinkTarget.ServerFile(cleanPath(it), lineOf(it)) }
@@ -34,6 +40,10 @@ object Links {
 
     /** "/a/b.kt:42:7" and "/a/b.md#heading" are the file /a/b.kt and /a/b.md. */
     fun cleanPath(path: String): String = path.substringBefore('#').replace(Regex(":\\d+(:\\d+)?$"), "")
+
+    fun isHtmlArtifact(path: String): Boolean =
+        path.startsWith("/mnt/data/") && ".." !in path.split('/') &&
+            path.substringAfterLast('.').lowercase() in setOf("htm", "html")
 
     fun kind(path: String): FileKind = when (path.substringAfterLast('/').substringAfterLast('.', "").lowercase()) {
         "png", "jpg", "jpeg", "gif", "webp", "bmp", "heic", "heif" -> FileKind.Image
@@ -51,7 +61,7 @@ object Links {
      * segments and does not take a sentence's closing full stop with it.
      */
     private val pattern = Regex(
-        """https?://[^\s<>()\[\]"'`]*[^\s<>()\[\]"'`.,;:!?]""" +
+        """sandbox:/[^\s<>()\[\]"'`]*[^\s<>()\[\]"'`.,;:!?]|https?://[^\s<>()\[\]"'`]*[^\s<>()\[\]"'`.,;:!?]""" +
             """|(?<![\w/.:~])/(?:[\w.@~+-]+/)+[\w.@~+-]*[\w@~+-](?::\d+(?::\d+)?)?""",
     )
 

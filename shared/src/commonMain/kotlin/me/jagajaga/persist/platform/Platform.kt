@@ -78,6 +78,11 @@ interface Platform {
     @Composable
     fun PdfPages(file: File)
 
+    @Composable
+    fun HtmlArtifact(file: File) {
+        androidx.compose.runtime.LaunchedEffect(file) { openExternally(file, "text/html") }
+    }
+
     /** The composer's "Photo" and "File": pick, copy into [dir], and hand each over. */
     @Composable
     fun rememberAttach(dir: File, onImage: (OutgoingImage) -> Unit, onFile: (OutgoingFile) -> Unit, onError: (String) -> Unit): Attach

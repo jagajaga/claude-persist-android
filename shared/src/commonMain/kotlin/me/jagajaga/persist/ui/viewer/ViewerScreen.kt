@@ -86,6 +86,10 @@ fun ViewerScreen(c: Container, path: String, line: Int? = null, onClose: () -> U
         GalleryViewer(c, gallery, at, onClose)
         return
     }
+    if (line == null && Links.isHtmlArtifact(path)) {
+        Frame(path, onClose) { Fetched(c, path) { c.platform.HtmlArtifact(it) } }
+        return
+    }
     when (Links.kind(path.substringBefore('?'))) {
         // Source and markdown: coloured as VS Code colours them, markdown rendered.
         FileKind.Text -> SourceViewer(c, path, line, onClose)
