@@ -39,6 +39,10 @@ import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.saveable.rememberSaveable
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.verticalScroll
+import androidx.compose.runtime.key
 import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
@@ -69,15 +73,18 @@ fun FeedScreen(store: Store, items: List<FeedItem>, onOpen: (String) -> Unit) {
     val sessions by store.sessions.collectAsState()
     val byId = remember(sessions) { sessions.associateBy { it.id } }
     val titles = remember(sessions) { sessions.associate { it.id to it.title } }
-    val entries = remember(items, titles) { FeedModel.build(items, titles) }
+    var mainOnly by rememberSaveable { mutableStateOf(false) }
+    val entries = remember(items, titles, mainOnly) { FeedModel.build(items, titles, mainOnly) }
+    val running = remember(sessions) { FeedModel.recipients(sessions) }
+    var broadcast by remember { mutableStateOf(false) }
     val scope = rememberCoroutineScope()
     val listState = rememberLazyListState()
     // The chat a reply goes to: picked by tapping any of its messages or its name.
     var replyTo by remember { mutableStateOf<String?>(null) }
 
     // Like a chat: open on the newest, then follow while you are at the bottom.
-    var landed by remember { mutableStateOf(false) }
-    LaunchedEffect(entries.size) {
+    var landed by remember(mainOnly) { mutableStateOf(false) }
+    LaunchedEffect(entries.size, mainOnly) {
         if (entries.isEmpty()) return@LaunchedEffect
         val last = listState.layoutInfo.totalItemsCount - 1
         val atBottom = listState.layoutInfo.visibleItemsInfo.lastOrNull()?.index?.let { it >= last - 3 } ?: true
@@ -86,6 +93,10 @@ fun FeedScreen(store: Store, items: List<FeedItem>, onOpen: (String) -> Unit) {
     }
 
     Column(Modifier.fillMaxSize().background(Palette.page).imePadding()) {
+    FeedActions(mainOnly, { mainOnly = !mainOnly }, running.size) { broadcast = true }
+    if (broadcast) {
+        BroadcastDialog(running, { broadcast = false }) { id, text -> store.send(id, text) }
+    }
     Box(Modifier.weight(1f).fillMaxWidth()) {
         if (entries.isEmpty()) Text("Nothing yet", style = Type.small, modifier = Modifier.align(Alignment.Center))
         me.jagajaga.persist.ui.chat.ReadingColumn(Modifier.fillMaxSize(), listState) { side ->
@@ -132,9 +143,9 @@ fun FeedScreen(store: Store, items: List<FeedItem>, onOpen: (String) -> Unit) {
         }
         }
     }
-    replyTo?.let { id ->
+    replyTo?.let { id -> key(id) {
         ReplyBar(titles[id] ?: "chat", onCancel = { replyTo = null }) { text -> store.send(id, text) }
-    }
+    } }
     }
 }
 
@@ -210,4 +221,64 @@ private fun ChatHeader(entry: FeedEntry.Header, working: Boolean, tag: String?, 
         Text("Open ›", style = Type.tiny.copy(color = Palette.accent, fontWeight = FontWeight.SemiBold), modifier = Modifier.padding(start = 2.dp, top = 8.dp, bottom = 8.dp))
     }
     HorizontalDivider(color = Palette.border)
+}
+
+@Composable
+fun FeedActions(mainOnly: Boolean, toggle: () -> Unit, count: Int, broadcast: () -> Unit) {
+    Row(
+        Modifier.fillMaxWidth().background(Palette.surface).padding(horizontal = 12.dp),
+        verticalAlignment = Alignment.CenterVertically,
+        horizontalArrangement = Arrangement.SpaceBetween,
+    ) {
+        Row(Modifier.weight(1f).clickable(onClick = toggle), verticalAlignment = Alignment.CenterVertically) {
+            Switch(checked = mainOnly, onCheckedChange = { toggle() })
+            Spacer(Modifier.width(6.dp))
+            Text("Main only", style = Type.small)
+        }
+        TextButton(onClick = broadcast, enabled = count > 0) {
+            Text("Message all ($count)")
+        }
+    }
+}
+
+@Composable
+fun BroadcastDialog(
+    running: List<me.jagajaga.persist.data.SessionInfo>,
+    close: () -> Unit,
+    send: (String, String) -> Unit,
+) {
+    // A chat that starts while typing must never receive the draft by surprise.
+    val initial = remember { running.map { it.id }.toSet() }
+    val targets = running.filter { it.id in initial }
+    val draft = rememberTextFieldState()
+    fun submit() {
+        val text = draft.text.toString().trim()
+        if (text.isEmpty() || targets.isEmpty()) return
+        draft.clearText()
+        targets.forEach { send(it.id, text) }
+        close()
+    }
+    AlertDialog(
+        onDismissRequest = close,
+        title = { Text("Message running chats") },
+        text = {
+            Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
+                Column(Modifier.heightIn(max = 140.dp).verticalScroll(rememberScrollState())) {
+                    if (targets.isEmpty()) Text("No chats still running", style = Type.small)
+                    targets.forEach { Text(it.title, style = Type.small) }
+                }
+                Box(Modifier.fillMaxWidth().border(1.dp, Palette.focus, RoundedCornerShape(12.dp)).padding(12.dp)) {
+                    if (draft.text.isEmpty()) Text("Message…", style = Type.body.copy(color = Palette.faint))
+                    BasicTextField(state = draft, textStyle = Type.body, cursorBrush = SolidColor(Palette.accent),
+                        modifier = Modifier.fillMaxWidth().heightIn(min = 60.dp, max = 140.dp))
+                }
+            }
+        },
+        dismissButton = { TextButton(onClick = close) { Text("Cancel") } },
+        confirmButton = {
+            Button(onClick = ::submit, enabled = targets.isNotEmpty() && draft.text.isNotBlank()) {
+                Text("Send to ${targets.size}")
+            }
+        },
+    )
 }

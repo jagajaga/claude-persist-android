@@ -72,4 +72,27 @@ class FeedModelTest {
     fun `nothing in, nothing out`() {
         assertTrue(FeedModel.build(emptyList()).isEmpty())
     }
+
+    @Test
+    fun `main only keeps parent tools and replies without orphan chat headers`() {
+        val feed = listOf(
+            text("a", 1, 100, "start"),
+            item("b", 1, 110, """{"type":"assistant_text","agent":"helper","text":"hidden"}"""),
+            item("b", 2, 120, """{"type":"thinking","agent":"helper","text":"hidden"}"""),
+            item("a", 2, 130, """{"type":"tool_use","toolUseId":"c","agent":"child","toolName":"Bash"}"""),
+            item("a", 3, 140, """{"type":"tool_use","toolUseId":"p","toolName":"Bash"}"""),
+            item("a", 4, 150, """{"type":"tool_result","toolUseId":"p","summary":"ok"}"""),
+            text("a", 5, 160, "done"),
+        )
+        assertEquals(listOf("# title a", "start", "tool Bash done", "done"), FeedModel.build(feed, mainOnly = true).shape())
+        assertTrue("hidden" in FeedModel.build(feed).shape())
+    }
+
+    @Test
+    fun `one recipient per working chat even with multiple agents`() {
+        val active = me.jagajaga.persist.data.SessionInfo("a", "A", "/", status = "running")
+        val background = active.copy(id = "b", status = "idle", busy = true)
+        val idle = active.copy(id = "c", status = "idle")
+        assertEquals(listOf(active, background), FeedModel.recipients(listOf(active, active, background, idle)))
+    }
 }
