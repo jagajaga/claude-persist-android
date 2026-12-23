@@ -30,11 +30,13 @@ class EnginesTest {
     private val now = java.time.Instant.parse("2026-11-25T17:30:00Z").toEpochMilli()
 
     @Test
-    fun `a chat from an older server, with no engine, is Claude and carries no marker`() {
+    fun `a chat from an older server, with no engine, has a Claude badge`() {
         val old = json.decodeFromString(SessionInfo.serializer(), """{"id":"a","title":"t","cwd":"/x"}""")
         assertNull(old.engine)
         assertFalse(Engines.isGemini(old))
-        assertNull(Engines.tag(old))
+        assertEquals("Claude", Engines.tag(old))
+        assertEquals("Claude", Engines.tag(chat("claude")))
+        assertNull(Engines.tag(null))
         val gem = json.decodeFromString(SessionInfo.serializer(), """{"id":"a","title":"t","cwd":"/x","engine":"gemini"}""")
         assertEquals("Gemini", Engines.tag(gem))
     }

@@ -14,7 +14,7 @@ import kotlin.math.roundToInt
 /**
  * Claude, Gemini or Codex: which a chat runs on, and what the screens show for
  * each. A server without Gemini or Codex sends no engine and refuses their
- * ops; every chat is then Claude and nothing here shows.
+ * ops. Every chat on that server runs on Claude.
  */
 object Engines {
     const val CLAUDE = "claude"
@@ -39,8 +39,13 @@ object Engines {
         else -> "Claude"
     }
 
-    /** What the marker on a chat says; null for Claude, which stays unmarked as it always was. */
-    fun tag(session: SessionInfo?): String? = of(session).takeIf { it != CLAUDE }?.let(::name)
+    /** Older servers omit the engine. Leave unknown engines and unloaded chats unmarked. */
+    fun tag(session: SessionInfo?): String? = session?.let {
+        when (it.engine) {
+            null, CLAUDE, GEMINI, CODEX -> name(it.engine)
+            else -> null
+        }
+    }
 
     /** A new chat may start on Gemini only when Antigravity is signed in on the server. */
     fun offerGemini(status: GeminiStatus?, accounts: List<GeminiAccountInfo> = emptyList()): Boolean =
