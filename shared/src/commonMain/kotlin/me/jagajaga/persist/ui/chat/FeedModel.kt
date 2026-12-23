@@ -4,6 +4,7 @@ import kotlinx.serialization.json.JsonObject
 import kotlinx.serialization.json.JsonPrimitive
 import kotlinx.serialization.json.longOrNull
 import me.jagajaga.persist.data.FeedItem
+import me.jagajaga.persist.data.SessionInfo
 
 /** One line of the feed: a chat's name where the conversation changes hands, or one of its items. */
 sealed interface FeedEntry {
@@ -22,7 +23,16 @@ sealed interface FeedEntry {
  * the chat's name goes above each run of its messages.
  */
 object FeedModel {
-    fun build(feed: List<FeedItem>, titles: Map<String, String> = emptyMap()): List<FeedEntry> {
+    fun recipients(sessions: List<SessionInfo>) = sessions.filter { it.working }.distinctBy { it.id }
+
+    private fun child(item: ThreadItem) = when (item) {
+        is ThreadItem.Assistant -> !item.agent.isNullOrBlank()
+        is ThreadItem.Thinking -> !item.agent.isNullOrBlank()
+        is ThreadItem.Tool -> !item.agent.isNullOrBlank()
+        else -> false
+    }
+
+    fun build(feed: List<FeedItem>, titles: Map<String, String> = emptyMap(), mainOnly: Boolean = false): List<FeedEntry> {
         data class Placed(val ts: Long, val seq: Long, val sessionId: String, val item: ThreadItem)
 
         val placed = mutableListOf<Placed>()
@@ -32,6 +42,7 @@ object FeedModel {
             val events = items.map { it.event }.distinctBy { seqOf(it) }.sortedBy { seqOf(it) }
             val tsBySeq = events.associate { "e${seqOf(it)}" to tsOf(it) }
             for (item in ThreadModel.build(events, emptyList())) {
+                if (mainOnly && child(item)) continue
                 val ts = tsBySeq[item.key] ?: continue
                 placed += Placed(ts, item.key.removePrefix("e").toLongOrNull() ?: 0, sessionId, item)
             }
