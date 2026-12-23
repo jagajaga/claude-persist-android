@@ -96,7 +96,7 @@ fun FeedScreen(store: Store, items: List<FeedItem>, onOpen: (String) -> Unit) {
     FeedActions(mainOnly, { mainOnly = !mainOnly }, running.size) { broadcast = true }
     if (broadcast) {
         BroadcastDialog(running, { broadcast = false }) { id, text -> store.send(id, text) }
-    } }
+    }
     Box(Modifier.weight(1f).fillMaxWidth()) {
         if (entries.isEmpty()) Text("Nothing yet", style = Type.small, modifier = Modifier.align(Alignment.Center))
         me.jagajaga.persist.ui.chat.ReadingColumn(Modifier.fillMaxSize(), listState) { side ->
