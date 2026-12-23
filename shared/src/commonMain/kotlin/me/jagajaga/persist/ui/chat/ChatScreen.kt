@@ -161,7 +161,6 @@ fun ChatFrame(
 ) {
     val sessions by store.sessions.collectAsState()
     val session = sessions.firstOrNull { it.id == sessionId }
-    val events by store.events(sessionId).collectAsState()
     val scope = rememberCoroutineScope()
     val c = me.jagajaga.persist.platform.LocalContainer.current
 
@@ -186,6 +185,18 @@ fun ChatFrame(
         }
         banner()
         thread()
+        SessionComposer(store, sessionId, session, tasks, replying, ask, onAsked)
+    }
+}
+
+@Composable
+internal fun SessionComposer(
+    store: Store, sessionId: String, session: SessionInfo?,
+    tasks: Boolean = false, replying: Boolean = false, ask: String? = null, onAsked: () -> Unit = {},
+) {
+        val scope = rememberCoroutineScope()
+        val c = me.jagajaga.persist.platform.LocalContainer.current
+        val events by store.events(sessionId).collectAsState()
         val models by store.models.collectAsState()
         val geminiModels by store.geminiModels.collectAsState()
         val codexModels by store.codexModels.collectAsState()
@@ -236,7 +247,6 @@ fun ChatFrame(
                 dismissButton = { me.jagajaga.persist.ui.TextButton(onClick = { compactAsk = false }) { Text("Cancel") } },
             )
         }
-    }
 }
 
 /** One chat's conversation: the part a sideways swipe moves. */
@@ -1356,7 +1366,7 @@ private fun WorkingRow(startedAt: Long?, onStop: () -> Unit) {
 /** The panel's composer: a rounded box with + and the model pill, and the blue send button. */
 @OptIn(androidx.compose.foundation.ExperimentalFoundationApi::class)
 @Composable
-private fun Composer(
+internal fun Composer(
     session: SessionInfo?,
     draftKey: String,
     /** On the task board: just the text, what to attach and Send. */
@@ -1375,6 +1385,9 @@ private fun Composer(
     onToggleBypass: () -> Unit,
     /** A command the app answers itself (`/mcp`): true when it took the text, which then is not sent. */
     onCommand: (String) -> Boolean = { false },
+    hint: String? = null,
+    destination: String? = null,
+    enabled: Boolean = true,
     onSend: (String, List<OutgoingImage>, List<OutgoingFile>) -> Unit,
 ) {
     // Each chat keeps what you had typed into it, across swipes to other chats.
@@ -1413,6 +1426,7 @@ private fun Composer(
         onError = { attachError = it },
     )
     fun submit() {
+        if (!enabled) return
         val typed = textState.text.toString()
         if (typed.isBlank() && images.isEmpty() && files.isEmpty()) return
         // Only the text goes: what is attached stays for the next message.
@@ -1429,7 +1443,7 @@ private fun Composer(
     // The same three parts in both layouts, so the board's composer is the chat's, only shorter.
     val field: @Composable (Modifier) -> Unit = { modifier ->
         Box(modifier.heightIn(min = 28.dp, max = 220.dp), contentAlignment = Alignment.CenterStart) {
-            if (text.isEmpty()) Text(Engines.placeholder(session, replying, oneLine), style = Type.body.copy(color = Palette.faint))
+            if (text.isEmpty()) Text(hint ?: Engines.placeholder(session, replying, oneLine), style = Type.body.copy(color = Palette.faint))
             BasicTextField(
                 state = textState,
                 textStyle = Type.body,
@@ -1466,7 +1480,7 @@ private fun Composer(
         }
     }
     val send: @Composable (androidx.compose.ui.unit.Dp) -> Unit = { size ->
-        val canSend = text.isNotBlank() || images.isNotEmpty() || files.isNotEmpty()
+        val canSend = enabled && (text.isNotBlank() || images.isNotEmpty() || files.isNotEmpty())
         Box(
             Modifier
                 .size(size)
@@ -1518,6 +1532,7 @@ private fun Composer(
             Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(10.dp)) {
                 attach()
                 field(Modifier.weight(1f))
+                destination?.let { Text(it, style = Type.tiny.copy(color = Palette.accent)) }
                 send(if (Form.desktop) 30.dp else 44.dp)
             }
         } else {

@@ -292,8 +292,12 @@ private fun Screens(c: Container, nav: NavHostController, chats: ChatNav, banner
                 composable("feed") {
                     val feed by c.store.feed.collectAsState()
                     Column(Modifier.fillMaxSize()) {
-                        ScreenTitle("Feed", back = null)
-                        FeedScreen(c.store, feed) { id -> openFromFeed(c, chats, id) }
+                        var mainOnly by rememberSaveable { mutableStateOf(false) }
+                        Row(verticalAlignment = Alignment.CenterVertically) {
+                            Box(Modifier.weight(1f)) { ScreenTitle("Feed", back = null) }
+                            MainOnlyButton(mainOnly) { mainOnly = !mainOnly }
+                        }
+                        FeedScreen(c.store, feed, mainOnly) { id -> openFromFeed(c, chats, id) }
                     }
                 }
                 composable("files") {
@@ -377,6 +381,7 @@ private fun NoChatOpen() {
 @Composable
 private fun MainTabs(c: Container, nav: NavHostController, banner: @Composable () -> Unit) {
     val chats = LocalChats.current
+    var mainOnly by rememberSaveable { mutableStateOf(false) }
     var tab by rememberSaveable { mutableIntStateOf(0) }
     val sessions by c.store.sessions.collectAsState()
     val feed by c.store.feed.collectAsState()
@@ -411,6 +416,7 @@ private fun MainTabs(c: Container, nav: NavHostController, banner: @Composable (
                 verticalAlignment = Alignment.CenterVertically,
             ) {
                 Text(Tab.entries[tab].label, style = Type.title.copy(fontWeight = FontWeight.SemiBold), modifier = Modifier.weight(1f))
+                if (Tab.entries[tab] == Tab.Feed) MainOnlyButton(mainOnly) { mainOnly = !mainOnly }
                 if (Tab.entries[tab] == Tab.Chats) {
                     IconButton(onClick = { nav.navigate("import") }) {
                         Icon(Icons.Filled.Download, contentDescription = "Import a Claude Code session")
@@ -444,7 +450,7 @@ private fun MainTabs(c: Container, nav: NavHostController, banner: @Composable (
                         },
                     )
                 }
-                Tab.Feed -> FeedScreen(c.store, feed) { id -> openFromFeed(c, chats, id) }
+                Tab.Feed -> FeedScreen(c.store, feed, mainOnly) { id -> openFromFeed(c, chats, id) }
                 Tab.Files -> FilesScreen(c.store, startPath = homeGuess(c))
                 Tab.Server -> StatsScreen(c.store)
             }
