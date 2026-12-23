@@ -128,6 +128,7 @@ class Store(
         // A new connection carries no attachments until each chat re-attaches.
         attached.clear()
         runCatching { refreshSessions() }
+        refreshClaudeAccounts()
         // Gemini's status and, when signed in, its models: chats and pills name them.
         runCatching { refreshGemini() }
         runCatching { refreshCodex() }
@@ -666,14 +667,18 @@ class Store(
     private val _accounts = MutableStateFlow<List<AccountInfo>>(emptyList())
     val accounts: StateFlow<List<AccountInfo>> = _accounts
 
+    private suspend fun refreshClaudeAccounts() {
+        runCatching {
+            _accounts.value = json.decodeFromJsonElement(ListSerializer(AccountInfo.serializer()), gw.request("listAccounts", waitForConnectionMs = 5_000)!!)
+        }
+    }
+
     /** What the model menu needs; called when it opens. */
     suspend fun refreshOptions() {
         runCatching {
             _models.value = json.decodeFromJsonElement(ListSerializer(ModelDescriptor.serializer()), gw.request("listModels", waitForConnectionMs = 5_000)!!)
         }
-        runCatching {
-            _accounts.value = json.decodeFromJsonElement(ListSerializer(AccountInfo.serializer()), gw.request("listAccounts", waitForConnectionMs = 5_000)!!)
-        }
+        refreshClaudeAccounts()
         refreshGemini()
         refreshCodex()
     }

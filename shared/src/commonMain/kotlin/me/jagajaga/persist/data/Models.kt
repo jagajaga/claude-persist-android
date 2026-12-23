@@ -131,6 +131,7 @@ data class SessionTokens(val sessionId: String, val processed: Long = 0)
 
 @Serializable
 data class TokenFlow(
+    val minuteBySession: Map<String, Long>? = null,
     val lastMinute: TokenCounts = TokenCounts(),
     val lastHour: TokenCounts = TokenCounts(),
     val calls: TokenCalls = TokenCalls(),

@@ -22,13 +22,37 @@ import kotlinx.coroutines.delay
 import me.jagajaga.persist.data.ServerStats
 import me.jagajaga.persist.data.Store
 import java.util.Locale
+import me.jagajaga.persist.data.*
+import me.jagajaga.persist.ui.chat.Engines
+import me.jagajaga.persist.ui.chat.Options
+
+internal fun chatLimit(
+    chat: SessionInfo, accounts: List<AccountInfo>, codex: List<CodexAccountInfo>, gemini: List<GeminiAccountInfo>,
+    usage: UsageSnapshot?,
+): Pair<String, Double>? = when (Engines.of(chat)) {
+    Engines.CODEX -> Engines.chatCodexAccount(chat, codex)?.lastUsage?.limits
+        ?.maxByOrNull { it.usedPercent }?.let { Engines.codexWindowLabel(it) to it.usedPercent }
+    Engines.GEMINI -> Engines.chatGeminiAccount(chat, gemini)?.lastUsage?.quotas
+        ?.minByOrNull { it.remaining }?.let { Engines.windowLabel(it.window) to (100.0 - it.remaining) }
+    else -> {
+        val account = accounts.firstOrNull {
+            if (chat.account == null) it.active else it.configDir == chat.accountDir && it.name == chat.account
+        }
+        val windows = if (account?.active == true) usage?.windows?.takeIf { it.isNotEmpty() } else null
+        (account?.lastUsage?.windows ?: windows)?.let(Options::nearest)
+    }
+}
+
+internal fun TokenFlow.rateFor(id: String?): Long? =
+    if (id == null) lastMinute.processed else minuteBySession?.getOrDefault(id, 0L)
+
 
 /**
  * The server's pulse, always in view: CPU, memory and load in one thin line
  * across the top of every screen. Tap for the full Server view.
  */
 @Composable
-fun StatsBar(store: Store, onOpen: () -> Unit) {
+fun StatsBar(store: Store, chatId: String?, onOpen: () -> Unit) {
     var stats by remember { mutableStateOf<ServerStats?>(null) }
     LaunchedEffect(Unit) {
         while (true) {
@@ -38,6 +62,12 @@ fun StatsBar(store: Store, onOpen: () -> Unit) {
         }
     }
     val usage by store.usage.collectAsState()
+    val sessions by store.sessions.collectAsState()
+    val accounts by store.accounts.collectAsState()
+    val codex by store.codexAccounts.collectAsState()
+    val gemini by store.geminiAccounts.collectAsState()
+    val limit = if (chatId == null) usage?.let { Options.nearest(it.windows) }
+        else sessions.firstOrNull { it.id == chatId }?.let { chatLimit(it, accounts, codex, gemini, usage) }
     val s = stats ?: return
     val usedMem = s.memory.totalBytes - s.memory.availableBytes
     val memFrac = if (s.memory.totalBytes > 0) usedMem.toDouble() / s.memory.totalBytes else 0.0
@@ -56,12 +86,10 @@ fun StatsBar(store: Store, onOpen: () -> Unit) {
         Reading("CPU", String.format(Locale.ROOT, "%.0f%%", cpu), cpu / 100)
         Reading("RAM", "${gib(usedMem)}/${gib(s.memory.totalBytes)}G", memFrac)
         s.network?.let { n -> Reading("", "↓${rate(n.rxBytesPerSec)} ↑${rate(n.txBytesPerSec)}", 0.0) }
-        // Claude: the plan limit nearest to running out, as the panel's status bar shows it.
-        usage?.let { u -> me.jagajaga.persist.ui.chat.Options.nearest(u.windows) }?.let { (window, pct) ->
+        limit?.let { (window, pct) ->
             Reading("✦", "$window ${pct.toInt()}%", pct / 100)
         }
-        // Token flow: the new work Claude did in the last minute, across every chat.
-        s.tokens?.let { t -> Reading("↯", "${compactCount(t.lastMinute.processed)}/min", 0.0) }
+        s.tokens?.rateFor(chatId)?.let { Reading("↯", "${compactCount(it)}/min", 0.0) }
         Reading("load", String.format(Locale.ROOT, "%.1f", s.load.firstOrNull() ?: 0.0), loadFrac)
         if (s.swap.totalBytes > 0 && s.swap.totalBytes - s.swap.freeBytes > 0) {
             val used = s.swap.totalBytes - s.swap.freeBytes
