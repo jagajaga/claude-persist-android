@@ -148,7 +148,8 @@ private fun App(c: Container, onNothingToClose: () -> Unit) {
     val window = remember { DeskWindow(c) }
     val state by c.gateway.state.collectAsState()
     val outgoing by c.store.outgoing.collectAsState()
-    val route = nav.currentBackStackEntryAsState().value?.destination?.route
+    val entry = nav.currentBackStackEntryAsState().value
+    val route = entry?.destination?.route
     // The NavHost sits inside BoxWithConstraints, which composes it during
     // layout: effects here run before it has set its graph, and navigating
     // then throws. Nothing navigates until there is a destination.
@@ -236,11 +237,13 @@ private fun App(c: Container, onNothingToClose: () -> Unit) {
             DeskShell(
                 window,
                 sidebar = { Sidebar(c, route, chats.selected, actions, banner) },
-                status = { StatsBar(c.store, onOpen = { chats.go("server") }) },
+                status = { StatsBar(c.store, chats.selected.takeIf { route == "main" }, onOpen = { chats.go("server") }) },
             ) { Screens(c, nav, chats, banner) }
         } else {
             Column(Modifier.fillMaxSize().background(Palette.page).statusBarsPadding()) {
-                StatsBar(c.store, onOpen = { nav.navigate("server") { launchSingleTop = true } })
+                val chatId = if (route == "chat/{id}") entry?.savedStateHandle
+                    ?.getStateFlow("shownChat", entry.arguments?.getString("id"))?.collectAsState()?.value else null
+                StatsBar(c.store, chatId, onOpen = { nav.navigate("server") { launchSingleTop = true } })
                 Box(Modifier.weight(1f)) { Screens(c, nav, chats, banner) }
             }
         }
@@ -321,7 +324,7 @@ private fun Screens(c: Container, nav: NavHostController, chats: ChatNav, banner
             composable("main") { if (Form.desktop) OpenChat(c, nav, chats) else MainTabs(c, nav, banner) }
             composable("chat/{id}") { entry ->
                 val id = entry.arguments?.getString("id") ?: return@composable
-                ChatPager(c.store, id, onBack = { nav.popBackStack() }, onMove = { sid -> nav.navigate("move/$sid") }, banner = banner)
+                ChatPager(c.store, id, onShown = { entry.savedStateHandle["shownChat"] = it }, onBack = { nav.popBackStack() }, onMove = { sid -> nav.navigate("move/$sid") }, banner = banner)
             }
             composable("new") { NewChat(c, nav) }
             composable("login") {
