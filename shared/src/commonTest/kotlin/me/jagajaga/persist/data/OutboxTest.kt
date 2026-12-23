@@ -17,7 +17,7 @@ class OutboxTest {
         val box = Outbox(db)
         val messages = listOf("a", "b").map { id ->
             box.add(id, "check", listOf(OutgoingImage(photo.name, "image/png", localPath = photo.path)),
-                listOf(OutgoingFile(file.name, file.path, file.length())))
+                listOf(OutgoingFile(file.name, file.path, file.length(), id)))
         }
         box.confirm(messages.first().clientMessageId)
         assertTrue(photo.exists() && file.exists())
