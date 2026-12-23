@@ -9,6 +9,22 @@ import java.io.File
 import java.nio.file.Files
 
 class OutboxTest {
+    @Test
+    fun `broadcast photo and file survive until both chats finish`() {
+        val db = tmpFile()
+        val photo = File(db.parentFile, "photo.png").apply { writeText("image") }
+        val file = File(db.parentFile, "file.txt").apply { writeText("data") }
+        val box = Outbox(db)
+        val messages = listOf("a", "b").map { id ->
+            box.add(id, "check", listOf(OutgoingImage(photo.name, "image/png", localPath = photo.path)),
+                listOf(OutgoingFile(file.name, file.path, file.length())))
+        }
+        box.confirm(messages.first().clientMessageId)
+        assertTrue(photo.exists() && file.exists())
+        Outbox(db).confirm(messages.last().clientMessageId)
+        assertFalse(photo.exists() || file.exists())
+    }
+
     private fun tmpFile(): File = File(Files.createTempDirectory("outbox").toFile(), "outbox.json")
 
     /** The point of it: a message survives the app being killed before it was sent. */

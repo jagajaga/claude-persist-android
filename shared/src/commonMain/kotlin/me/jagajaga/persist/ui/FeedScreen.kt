@@ -7,16 +7,11 @@ import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.imePadding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.shape.CircleShape
-import androidx.compose.foundation.shape.RoundedCornerShape
-import androidx.compose.foundation.text.BasicTextField
-import androidx.compose.foundation.text.input.clearText
-import androidx.compose.foundation.text.input.rememberTextFieldState
 import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.filled.ArrowUpward
+import androidx.compose.material.icons.filled.Check
+import androidx.compose.material.icons.filled.Person
 import androidx.compose.material3.Icon
 import androidx.compose.ui.draw.drawBehind
-import androidx.compose.ui.graphics.Color
-import androidx.compose.ui.graphics.SolidColor
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
@@ -26,7 +21,6 @@ import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.width
-import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.lazy.rememberLazyListState
@@ -39,9 +33,6 @@ import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
-import androidx.compose.runtime.saveable.rememberSaveable
-import androidx.compose.foundation.rememberScrollState
-import androidx.compose.foundation.verticalScroll
 import androidx.compose.runtime.key
 import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
@@ -65,7 +56,7 @@ import me.jagajaga.persist.ui.chat.ThreadItemView
  * reads -- and answers -- the same here as there.
  */
 @Composable
-fun FeedScreen(store: Store, items: List<FeedItem>, onOpen: (String) -> Unit) {
+fun FeedScreen(store: Store, items: List<FeedItem>, mainOnly: Boolean, onOpen: (String) -> Unit) {
     DisposableEffect(Unit) {
         store.wantFeed(true)
         onDispose { store.wantFeed(false) }
@@ -73,10 +64,8 @@ fun FeedScreen(store: Store, items: List<FeedItem>, onOpen: (String) -> Unit) {
     val sessions by store.sessions.collectAsState()
     val byId = remember(sessions) { sessions.associateBy { it.id } }
     val titles = remember(sessions) { sessions.associate { it.id to it.title } }
-    var mainOnly by rememberSaveable { mutableStateOf(false) }
     val entries = remember(items, titles, mainOnly) { FeedModel.build(items, titles, mainOnly) }
     val running = remember(sessions) { FeedModel.recipients(sessions) }
-    var broadcast by remember { mutableStateOf(false) }
     val scope = rememberCoroutineScope()
     val listState = rememberLazyListState()
     // The chat a reply goes to: picked by tapping any of its messages or its name.
@@ -93,10 +82,6 @@ fun FeedScreen(store: Store, items: List<FeedItem>, onOpen: (String) -> Unit) {
     }
 
     Column(Modifier.fillMaxSize().background(Palette.page).imePadding()) {
-    FeedActions(mainOnly, { mainOnly = !mainOnly }, running.size) { broadcast = true }
-    if (broadcast) {
-        BroadcastDialog(running, { broadcast = false }) { id, text -> store.send(id, text) }
-    }
     Box(Modifier.weight(1f).fillMaxWidth()) {
         if (entries.isEmpty()) Text("Nothing yet", style = Type.small, modifier = Modifier.align(Alignment.Center))
         me.jagajaga.persist.ui.chat.ReadingColumn(Modifier.fillMaxSize(), listState) { side ->
@@ -143,53 +128,37 @@ fun FeedScreen(store: Store, items: List<FeedItem>, onOpen: (String) -> Unit) {
         }
         }
     }
-    replyTo?.let { id -> key(id) {
-        ReplyBar(titles[id] ?: "chat", onCancel = { replyTo = null }) { text -> store.send(id, text) }
-    } }
+    FeedComposer(store, replyTo, byId[replyTo], running.map { it.id }) { replyTo = null }
     }
 }
 
-/** "Replying to blp|Jean": a message to the picked chat, without leaving the feed. */
 @Composable
-private fun ReplyBar(title: String, onCancel: () -> Unit, onSend: (String) -> Unit) {
-    val state = rememberTextFieldState()
-    val text = state.text.toString()
-    fun submit() {
-        val typed = state.text.trim().toString()
-        if (typed.isEmpty()) return
-        onSend(typed)
-        state.clearText()
-    }
-    Box(Modifier.fillMaxWidth(), contentAlignment = Alignment.Center) { Column(
-        Modifier
-            .widthIn(max = Form.readingWidth + Form.edge * 2)
-            .fillMaxWidth()
-            .padding(horizontal = if (Form.desktop) Form.edge else 10.dp, vertical = 10.dp)
-            .border(1.5.dp, Palette.focus, RoundedCornerShape(16.dp))
-            .background(Palette.surface, RoundedCornerShape(16.dp))
-            .padding(horizontal = 12.dp, vertical = 8.dp),
-    ) {
-        Row(verticalAlignment = Alignment.CenterVertically) {
-            Text("Replying to ", style = Type.tiny)
-            Text(title, style = Type.tiny.copy(color = Palette.accent, fontWeight = FontWeight.SemiBold), maxLines = 1, overflow = TextOverflow.Ellipsis, modifier = Modifier.weight(1f))
-            Box(Modifier.size(28.dp).clickable(onClick = onCancel), contentAlignment = Alignment.Center) { Text("✕", style = Type.small) }
-        }
-        Row(verticalAlignment = Alignment.CenterVertically) {
-            Box(Modifier.weight(1f).heightIn(min = 28.dp, max = 160.dp)) {
-                if (text.isEmpty()) Text("Message this chat…", style = Type.body.copy(color = Palette.faint))
-                BasicTextField(state = state, textStyle = Type.body, cursorBrush = SolidColor(Palette.accent), modifier = Modifier.fillMaxWidth().enterSends(state, ::submit))
+fun FeedComposer(
+    store: Store,
+    selected: String?,
+    chat: me.jagajaga.persist.data.SessionInfo?,
+    recipients: List<String>,
+    clear: () -> Unit,
+) {
+    key(selected) {
+        if (selected != null) {
+            Row(Modifier.fillMaxWidth().padding(horizontal = 16.dp), verticalAlignment = Alignment.CenterVertically) {
+                Text(chat?.title ?: "Chat unavailable", style = Type.small.copy(color = Palette.accent),
+                    modifier = Modifier.weight(1f), maxLines = 1, overflow = TextOverflow.Ellipsis)
+                TextButton(onClick = clear) { Text("Clear") }
             }
-            Spacer(Modifier.width(8.dp))
-            val canSend = text.isNotBlank()
-            Box(
-                Modifier
-                    .size(if (Form.desktop) 30.dp else 44.dp)
-                    .background(if (canSend) Palette.button else Palette.border, CircleShape)
-                    .clickable(enabled = canSend, onClick = ::submit),
-                contentAlignment = Alignment.Center,
-            ) { Icon(Icons.Filled.ArrowUpward, contentDescription = "Send", tint = Palette.onButton, modifier = Modifier.size(if (Form.desktop) 16.dp else 24.dp)) }
+            if (chat != null) me.jagajaga.persist.ui.chat.SessionComposer(store, selected, chat)
+        } else {
+            me.jagajaga.persist.ui.chat.Composer(
+                session = null, draftKey = "feed-all", oneLine = true, replying = false,
+                ask = null, onAsked = {}, pill = "", filesDir = store.outgoingFilesDir,
+                contextFill = null, agents = emptyList(), places = emptyList(), onStopAgent = {},
+                onCompact = {}, onOptions = {}, onToggleBypass = {},
+                enabled = recipients.isNotEmpty(), destination = "All · ${recipients.size}",
+                hint = if (recipients.isEmpty()) "No running chats" else "Message all…",
+            ) { text, images, files -> store.sendAll(recipients, text, images, files) }
         }
-    } }
+    }
 }
 
 /** Whose messages follow: tap the name to open that chat; tap a message to reply from here. */
@@ -224,61 +193,21 @@ private fun ChatHeader(entry: FeedEntry.Header, working: Boolean, tag: String?, 
 }
 
 @Composable
-fun FeedActions(mainOnly: Boolean, toggle: () -> Unit, count: Int, broadcast: () -> Unit) {
+fun MainOnlyButton(active: Boolean, toggle: () -> Unit) {
     Row(
-        Modifier.fillMaxWidth().background(Palette.surface).padding(horizontal = 12.dp),
+        Modifier.heightIn(min = 48.dp).clickable(onClick = toggle),
         verticalAlignment = Alignment.CenterVertically,
-        horizontalArrangement = Arrangement.SpaceBetween,
     ) {
-        Row(Modifier.weight(1f).clickable(onClick = toggle), verticalAlignment = Alignment.CenterVertically) {
-            Switch(checked = mainOnly, onCheckedChange = { toggle() })
+        Row(
+            Modifier.background(if (active) Palette.button else Palette.page, CircleShape)
+                .border(1.dp, if (active) Palette.button else Palette.border, CircleShape)
+                .padding(horizontal = 12.dp, vertical = 7.dp),
+            verticalAlignment = Alignment.CenterVertically,
+        ) {
+            val ink = if (active) Palette.onButton else Palette.muted
+            Icon(if (active) Icons.Filled.Check else Icons.Filled.Person, null, tint = ink, modifier = Modifier.size(16.dp))
             Spacer(Modifier.width(6.dp))
-            Text("Main only", style = Type.small)
-        }
-        TextButton(onClick = broadcast, enabled = count > 0) {
-            Text("Message all ($count)")
+            Text("Main only", style = Type.small.copy(color = ink, fontWeight = FontWeight.SemiBold))
         }
     }
-}
-
-@Composable
-fun BroadcastDialog(
-    running: List<me.jagajaga.persist.data.SessionInfo>,
-    close: () -> Unit,
-    send: (String, String) -> Unit,
-) {
-    // A chat that starts while typing must never receive the draft by surprise.
-    val initial = remember { running.map { it.id }.toSet() }
-    val targets = running.filter { it.id in initial }
-    val draft = rememberTextFieldState()
-    fun submit() {
-        val text = draft.text.toString().trim()
-        if (text.isEmpty() || targets.isEmpty()) return
-        draft.clearText()
-        targets.forEach { send(it.id, text) }
-        close()
-    }
-    AlertDialog(
-        onDismissRequest = close,
-        title = { Text("Message running chats") },
-        text = {
-            Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
-                Column(Modifier.heightIn(max = 140.dp).verticalScroll(rememberScrollState())) {
-                    if (targets.isEmpty()) Text("No chats still running", style = Type.small)
-                    targets.forEach { Text(it.title, style = Type.small) }
-                }
-                Box(Modifier.fillMaxWidth().border(1.dp, Palette.focus, RoundedCornerShape(12.dp)).padding(12.dp)) {
-                    if (draft.text.isEmpty()) Text("Message…", style = Type.body.copy(color = Palette.faint))
-                    BasicTextField(state = draft, textStyle = Type.body, cursorBrush = SolidColor(Palette.accent),
-                        modifier = Modifier.fillMaxWidth().heightIn(min = 60.dp, max = 140.dp))
-                }
-            }
-        },
-        dismissButton = { TextButton(onClick = close) { Text("Cancel") } },
-        confirmButton = {
-            Button(onClick = ::submit, enabled = targets.isNotEmpty() && draft.text.isNotBlank()) {
-                Text("Send to ${targets.size}")
-            }
-        },
-    )
 }

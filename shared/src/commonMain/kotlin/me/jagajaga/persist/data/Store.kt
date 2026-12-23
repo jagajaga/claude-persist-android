@@ -350,6 +350,17 @@ class Store(
         scope.launch { flushOutbox() }
     }
 
+    fun sendAll(ids: List<String>, text: String, images: List<OutgoingImage>, files: List<OutgoingFile>) {
+        // Queue every reference before a fast acknowledgement can remove a shared attachment.
+        synchronized(outbox) {
+            for (id in ids.distinct()) outbox.add(id, text,
+                images.map { it.copy(uploadId = java.util.UUID.randomUUID().toString()) },
+                files.map { it.copy(uploadId = java.util.UUID.randomUUID().toString()) })
+        }
+        _outgoing.value = outbox.pending()
+        scope.launch { flushOutbox() }
+    }
+
     /** Answer a board decision: an ordinary message, which the server also marks as the answer. */
     fun answerDecision(sessionId: String, decision: BoardDecision, option: String) {
         // Asked of the outbox too, which remembers across a restart of the app.
@@ -536,7 +547,7 @@ class Store(
             }
             val path = uploadFile(message.sessionId, OutgoingFile(image.name, local.path, local.length(), image.uploadId))
             outbox.imageUploaded(message.clientMessageId, image.uploadId, path)
-            local.delete()
+            if (image.localPath == null) local.delete()
             current = current.copy(images = current.images.map { if (it.uploadId == image.uploadId) it.copy(uploadedPath = path, base64 = "") else it })
         }
         for (file in message.files) {

@@ -142,9 +142,12 @@ class Outbox(private val file: File, private val now: () -> Long = System::curre
     fun confirm(clientMessageId: String) {
         val done = items.remove(clientMessageId) ?: return
         persist()
-        // The server has its own copy of every file now.
-        done.files.forEach { runCatching { File(it.localPath).delete() } }
-        done.images.forEach { image -> image.localPath?.let { runCatching { File(it).delete() } } }
+        // Feed broadcasts share local copies until the last recipient is done.
+        for (path in done.files.map { it.localPath } + done.images.mapNotNull { it.localPath }) {
+            if (items.values.none { m -> m.files.any { it.localPath == path } || m.images.any { it.localPath == path } }) {
+                runCatching { File(path).delete() }
+            }
+        }
     }
 
     /** A file of this message is on the server now, at [path]. */
