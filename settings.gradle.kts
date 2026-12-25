@@ -14,5 +14,5 @@ dependencyResolutionManagement {
     }
 }
 
-rootProject.name = "claude-persist-android"
+rootProject.name = "claude-persist-apps"
 include(":app", ":shared", ":desktop")

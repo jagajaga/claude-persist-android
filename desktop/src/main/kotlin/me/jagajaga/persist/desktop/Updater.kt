@@ -10,9 +10,11 @@ import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.withContext
+import okhttp3.HttpUrl
 import okhttp3.HttpUrl.Companion.toHttpUrl
 import okhttp3.OkHttpClient
 import okhttp3.Request
+import okhttp3.Response
 import java.io.File
 import java.io.IOException
 import java.util.concurrent.TimeUnit
@@ -161,24 +163,36 @@ class Updater(
         }
     }
 
-    private fun get(url: String): String =
-        http.newCall(request(url).header("Accept", "application/vnd.github+json").build()).execute().use { r ->
-            if (!r.isSuccessful) throw IOException("${r.request.url.host} answered ${r.code}")
-            r.body?.string().orEmpty()
+    /** The list, wherever it is now: GitHub answers for a renamed repository with a redirect. */
+    private fun get(url: String): String {
+        var at = url.toHttpUrl()
+        repeat(5) {
+            secure(at)
+            at = http.newCall(request(at.toString()).header("Accept", "application/vnd.github+json").build()).execute().use { r ->
+                if (r.isSuccessful) return r.body?.string().orEmpty()
+                moved(r) ?: throw IOException("${r.request.url.host} answered ${r.code}")
+            }
         }
+        throw IOException("too many redirects")
+    }
 
     /** Where the file really is: GitHub redirects a download to its storage. */
     private fun resolve(url: String): String {
         var at = url.toHttpUrl()
         repeat(5) {
-            // Plain http only where the trial list is, never from GitHub's.
-            if (!at.isHttps && releases == null) throw UpdateRefused("The download isn't over a secure connection, so it was not started.")
-            val next = http.newCall(request(at.toString()).head().build()).execute().use { r ->
-                if (r.code in 300..399) r.header("Location")?.let(at::resolve) ?: throw IOException("bad redirect") else null
-            } ?: return at.toString()
-            at = next
+            secure(at)
+            at = http.newCall(request(at.toString()).head().build()).execute().use(::moved) ?: return at.toString()
         }
         throw IOException("too many redirects")
+    }
+
+    /** Where [r] points on to; null when it is not a redirect. */
+    private fun moved(r: Response): HttpUrl? =
+        if (r.code in 300..399) r.header("Location")?.let(r.request.url::resolve) ?: throw IOException("bad redirect") else null
+
+    /** Plain http only where the trial list is, never from GitHub's. */
+    private fun secure(at: HttpUrl) {
+        if (!at.isHttps && releases == null) throw UpdateRefused("The download isn't over a secure connection, so it was not started.")
     }
 
     private fun request(url: String) = Request.Builder().url(url).header("User-Agent", "Claude-Persist-Mac/${current ?: "dev"}")

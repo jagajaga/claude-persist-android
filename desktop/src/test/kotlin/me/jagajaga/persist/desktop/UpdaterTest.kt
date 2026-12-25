@@ -256,6 +256,17 @@ class UpdaterTest {
     }
 
     @Test
+    fun `the list is still found after the repository is renamed`() = runBlocking<Unit> {
+        val updater = updater(Mac())
+        server.enqueue(MockResponse().setResponseCode(301).setHeader("Location", server.url("/repositories/1/releases")))
+        server.enqueue(offer("1.0.4"))
+        updater.check()
+        assertEquals("1.0.4", updater.await<UpdateState.Available>().version)
+        assertEquals("/releases", server.takeRequest().path)
+        assertEquals("/repositories/1/releases", server.takeRequest().path)
+    }
+
+    @Test
     fun `a failed check by itself is tried again soon, a good one is not`() = runBlocking<Unit> {
         val updater = updater(Mac())
         server.enqueue(MockResponse().setResponseCode(500))

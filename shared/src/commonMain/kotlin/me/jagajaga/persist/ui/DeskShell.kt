@@ -236,7 +236,7 @@ fun ViewerBar(onClose: () -> Unit, tint: androidx.compose.ui.graphics.Color = Pa
  * one that was opened from another ([deep]).
  */
 @Composable
-fun ScreenTitle(title: String, back: (() -> Unit)?, deep: Boolean = true, detail: String? = null) {
+fun ScreenTitle(title: String, back: (() -> Unit)?, deep: Boolean = true, detail: String? = null, action: (@Composable () -> Unit)? = null) {
     val words: @Composable () -> Unit = {
         Column {
             Text(title, style = Type.title.copy(fontWeight = FontWeight.SemiBold))
@@ -252,11 +252,20 @@ fun ScreenTitle(title: String, back: (() -> Unit)?, deep: Boolean = true, detail
             if (deep) arrow()
             if (deep && back != null) Spacer(Modifier.width(6.dp))
             words()
+            if (action != null) {
+                Spacer(Modifier.weight(1f))
+                action()
+                Spacer(Modifier.width(8.dp))
+            }
         }
     } else {
         Row(verticalAlignment = Alignment.CenterVertically) {
             arrow()
             words()
+            if (action != null) {
+                Spacer(Modifier.weight(1f))
+                action()
+            }
         }
     }
 }
