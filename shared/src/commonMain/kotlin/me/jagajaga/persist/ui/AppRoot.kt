@@ -296,10 +296,7 @@ private fun Screens(c: Container, nav: NavHostController, chats: ChatNav, banner
                     val feed by c.store.feed.collectAsState()
                     Column(Modifier.fillMaxSize()) {
                         var mainOnly by rememberSaveable { mutableStateOf(false) }
-                        Row(verticalAlignment = Alignment.CenterVertically) {
-                            Box(Modifier.weight(1f)) { ScreenTitle("Feed", back = null) }
-                            MainOnlyButton(mainOnly) { mainOnly = !mainOnly }
-                        }
+                        ScreenTitle("Feed", back = null, action = { MainOnlyButton(mainOnly) { mainOnly = !mainOnly } })
                         FeedScreen(c.store, feed, mainOnly) { id -> openFromFeed(c, chats, id) }
                     }
                 }

@@ -29,8 +29,8 @@ data class MacRelease(val version: MacVersion, val url: String, val size: Long, 
  * nothing about the Mac: every release is looked through for one.
  */
 object Releases {
-    const val URL = "https://api.github.com/repos/jagajaga/claude-persist-android/releases?per_page=100"
-    const val PAGE = "https://github.com/jagajaga/claude-persist-android/releases"
+    const val URL = "https://api.github.com/repos/jagajaga/claude-persist-apps/releases?per_page=100"
+    const val PAGE = "https://github.com/jagajaga/claude-persist-apps/releases"
 
     private val DMG = Regex("""Claude-Persist-(\d+\.\d+\.\d+)\.dmg""")
 

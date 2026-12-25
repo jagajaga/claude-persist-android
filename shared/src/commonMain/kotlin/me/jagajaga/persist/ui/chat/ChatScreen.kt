@@ -677,14 +677,16 @@ private fun ChatTabs(
                         ) {
                             StatusDot(working = s.working, error = s.status == "error", modifier = Modifier.size(7.dp))
                             Spacer(Modifier.width(7.dp))
-                            Text(
-                                s.title.ifBlank { "Untitled chat" },
-                                style = Type.small.copy(color = if (on) Palette.text else Palette.muted),
-                                maxLines = 1,
-                                overflow = TextOverflow.Ellipsis,
-                                modifier = Modifier.weight(1f),
-                            )
-                            if (width >= TAB_ROOMY) Engines.tag(s)?.let { Spacer(Modifier.width(5.dp)); me.jagajaga.persist.ui.Badge(it, Palette.accent) }
+                            Row(Modifier.weight(1f), verticalAlignment = Alignment.CenterVertically) {
+                                Text(
+                                    s.title.ifBlank { "Untitled chat" },
+                                    style = Type.small.copy(color = if (on) Palette.text else Palette.muted),
+                                    maxLines = 1,
+                                    overflow = TextOverflow.Ellipsis,
+                                    modifier = Modifier.weight(1f, fill = false),
+                                )
+                                if (width >= TAB_ROOMY) Engines.tag(s)?.let { Spacer(Modifier.width(5.dp)); me.jagajaga.persist.ui.Badge(it, Palette.accent) }
+                            }
                             if (on || width >= TAB_ROOMY) {
                                 Spacer(Modifier.width(3.dp))
                                 Box(
